@@ -51,9 +51,30 @@ def restore(tool, archive, source):
               f'in {monotonic() - start:.2f} s', flush=True)
 
 
-def main(tool):
-    if disk_usage(tool.parent).free < 13 << 30:
-        raise SystemExit('Allow 13 GiB free in the build directory for this test.')
+def volume_round_trip(tool, archive, source):
+    width = (1 << 31) - 1
+    joined = source.parent / 'joined.harsh'
+    with TemporaryDirectory(dir=source.parent) as tmp:
+        parts = Path(tmp) / 'set'
+        run([tool, 'split', str(width), archive, parts], check=True)
+        sizes = [p.stat().st_size for p in sorted(parts.glob('part-*'))]
+        if sizes != [width, width, archive.stat().st_size - 2 * width]:
+            raise ValueError('Unexpected volume lengths')
+        run([tool, 'join', parts, joined], check=True)
+        with archive.open('rb') as expected, joined.open('rb') as actual:
+            while chunk := expected.read(BLOCK):
+                if chunk != actual.read(len(chunk)):
+                    raise ValueError('Reassembled archive differs')
+            if actual.read(1):
+                raise ValueError('Trailing archive bytes')
+        print(f'{sizes} bytes per part, reassembled archive matches', flush=True)
+    restore(tool, joined, source)
+
+
+def main(tool, volumes=False):
+    space = 17 if volumes else 13
+    if disk_usage(tool.parent).free < space << 30:
+        raise SystemExit(f'Allow {space} GiB free in the build directory for this test.')
     with TemporaryDirectory(dir=tool.parent) as tmp:
         root = Path(tmp)
         source = root / 'boundary.bin'
@@ -62,11 +83,17 @@ def main(tool):
                 f.seek(boundary - 1)
                 f.write(b'XY')
         packed, raw = root / 'packed.harsh', root / 'raw.harsh'
-        run([tool, 'compress', '--preset', 'fast', packed, source], check=True)
-        restore(tool, packed, source)
+        if not volumes:
+            run([tool, 'compress', '--preset', 'fast', packed, source], check=True)
+            restore(tool, packed, source)
         stored_archive(source, raw)
-        restore(tool, raw, source)
+        if volumes:
+            volume_round_trip(tool, raw, source)
+        else:
+            restore(tool, raw, source)
 
 
 if __name__ == '__main__':
-    main(Path(sys.argv[1]).resolve(strict=True))
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ['--volumes']):
+        raise SystemExit('Usage: test_large.py tinytitan [--volumes]')
+    main(Path(sys.argv[1]).resolve(strict=True), len(sys.argv) == 3)

@@ -20,6 +20,9 @@ struct Record {
 
 void pack(const std::vector<Source>& sources, const fs::path& target, unsigned effort);
 
+void split_archive(const string& part_bytes, const fs::path& source, const fs::path& target);
+void join_archive(const fs::path& directory, const fs::path& target);
+
 class Archive {
     std::ifstream stream;
     std::vector<Record> records;

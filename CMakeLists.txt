@@ -15,7 +15,7 @@ add_library(codec STATIC engine/codec.cpp)
 target_include_directories(codec PUBLIC engine)
 
 find_package(ICU REQUIRED COMPONENTS uc data)
-add_executable(tinytitan native/main.cpp native/paths.cpp native/archive.cpp)
+add_executable(tinytitan native/main.cpp native/paths.cpp native/archive.cpp native/volumes.cpp)
 target_compile_definitions(tinytitan PRIVATE _FILE_OFFSET_BITS=64)
 target_link_libraries(tinytitan PRIVATE codec ICU::uc ICU::data)
 if(MSVC)
@@ -31,6 +31,8 @@ if(BUILD_TESTING)
   target_link_libraries(codec_test PRIVATE codec)
   add_test(NAME codec COMMAND codec_test)
   add_test(NAME cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/native/test_cli.py
+           $<TARGET_FILE:tinytitan>)
+  add_test(NAME volumes COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/native/test_volumes.py
            $<TARGET_FILE:tinytitan>)
 endif()
 

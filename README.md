@@ -63,7 +63,8 @@ boundary test](docs/NATIVE.md#build-and-check).
 
 For general sharing use ZIP. For .harsh, recipients need TinyTitan. The
 [native CLI](docs/NATIVE.md) can create, list, verify, extract and benchmark
-these archives offline. For several independent archives, try
+these archives offline. Use [split and join](docs/NATIVE.md#split-and-rejoin-an-archive)
+to transfer a large archive in smaller parts. For several independent archives, try
 `batch-compress`, `batch-extract` and `test` with multiple paths. See the
 [Windows x64 instructions](docs/NATIVE.md#windows-build) for packaged builds.
 

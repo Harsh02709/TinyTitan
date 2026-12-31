@@ -34,6 +34,12 @@ both a Fast archive and an independent stored archive whose payload and
 footer offsets cross 4 GiB. The temporary files are removed on normal exit.
 The compression ratio reflects the deliberately repetitive input.
 
+For a separate [volume test](#split-and-rejoin-an-archive), allow 17 GiB free
+and run `python3 native/test_large.py build/tinytitan --volumes`. It builds the
+independent stored archive, splits it at 2,147,483,647-byte intervals and
+compares every reassembled byte. It then extracts the reassembled archive and
+compares the restored file against the 4 GiB + 1 byte original.
+
 ### Windows build
 
 A successful [Windows workflow](../.github/workflows/windows.yml) on
@@ -135,6 +141,51 @@ or overlong output names stop the job. Choose different input basenames or
 run separate batches. Both batch commands publish the entire new folder
 only after all checks pass. A failure in a later input leaves the requested
 destination absent.
+
+## Split and rejoin an archive
+
+Use the CLI when one archive exceeds a transfer or media size limit.
+`split PART_BYTES archive.harsh new-folder` makes a volume set from an
+existing archive. Transfer the whole set, including `volumes.txt`. Collect
+all parts in a dedicated folder with no other files, then use
+`join parts-folder new.harsh` to recreate the archive outside that folder.
+Keep the input unchanged during each command. Allow disk space for a
+complete copy. The individual parts require reassembly before extraction.
+
+Try the [61-byte example](#round-trip) with four parts of 16, 16, 16 and
+13 bytes. For a larger transfer, use `104857600` for 100 MiB parts.
+
+```sh
+"$tool" split 16 tiny.harsh pieces
+"$tool" join pieces joined.harsh
+cmp tiny.harsh joined.harsh
+"$tool" extract joined.harsh from-pieces
+cmp a.txt from-pieces/a.txt
+```
+
+The [implementation](../native/volumes.cpp) preserves the v1 archive byte
+for byte. A boundary can fall inside a block or header. It streams data
+in 256 KiB buffers and checks the closed output against the input bytes.
+Both commands also decode and check the complete archive before publishing.
+A missing, truncated or damaged part stops the join. Replace the affected
+part from the same original set and retry. Keep the originals until the
+transfer and restoration have been verified. There is no redundancy for
+reconstructing missing data.
+
+### Volume layout
+
+- `part-0001` through at most `part-4096` contain consecutive raw archive
+  bytes. Each part has the requested length except for a possibly shorter
+  final part. The length must be from 1 to 4,294,967,295 bytes.
+- `volumes.txt` is ASCII, capped at 65,536 bytes. Its first line contains
+  four tab-separated fields, `TTVOLUMES`, `1`, total archive bytes and
+  requested part bytes. One line per part follows in ascending order,
+  containing its CRC-32 as an unsigned decimal integer. All numbers use
+  decimal digits without signs or leading zeros. Each line ends in LF.
+- The number of parts is the archive size divided by the requested length,
+  rounded up. The reader derives part names from this count. No paths are
+  read from the manifest. Extra entries and links are rejected. Checksums
+  detect accidental corruption and provide no authentication.
 
 ## Safety and limits
 

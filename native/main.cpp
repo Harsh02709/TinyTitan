@@ -17,6 +17,8 @@ using Seconds = std::chrono::duration<double>;
 constexpr const char* usage = R"(Usage:
   tinytitan compress [--preset NAME] output.harsh input...
   tinytitan batch-compress [--preset NAME] new-folder input...
+  tinytitan split PART_BYTES archive.harsh new-folder
+  tinytitan join parts-folder new.harsh
   tinytitan list archive.harsh
   tinytitan test archive.harsh...
   tinytitan extract archive.harsh new-folder
@@ -139,6 +141,12 @@ void run(const std::vector<fs::path>& args) {
                      "https://github.com/Harsh02709\n";
     } else if (verb == "compress" || verb == "benchmark" || verb == "batch-compress") {
         compress(args);
+    } else if (verb == "split" && args.size() == 4) {
+        fresh_target(args[3]);
+        split_archive(args[1].string(), args[2], args[3]);
+    } else if (verb == "join" && args.size() == 3) {
+        fresh_target(args[2]);
+        join_archive(args[1], args[2]);
     } else if (verb == "list" && args.size() == 2) {
         Archive(args[1]).list();
     } else if (verb == "test" && args.size() >= 2) {
