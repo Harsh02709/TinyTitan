@@ -13,29 +13,38 @@ struct Value {
     // Reject differences before making any changes, including different types
     // and longer strings. The OpenWithProgids entry is an empty REG_NONE.
     bool exists(HKEY root) const {
-        DWORD type = 0, length = 0;
-        auto result = RegGetValueW(root, key.c_str(), name.c_str(), RRF_RT_ANY | RRF_NOEXPAND,
-                                   &type, nullptr, &length);
-        if (result == ERROR_FILE_NOT_FOUND || result == ERROR_PATH_NOT_FOUND) return false;
-        check(result == ERROR_SUCCESS, failure);
+        // Read the raw stored bytes once. RegGetValue can reserve additional
+        // room for a string terminator when asked for a size without a buffer.
+        HKEY raw = nullptr;
+        auto status = RegOpenKeyExW(root, key.c_str(), 0, KEY_QUERY_VALUE, &raw);
+        if (status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND) return false;
+        check(status == ERROR_SUCCESS, failure);
+        std::unique_ptr<std::remove_pointer_t<HKEY>, decltype(&RegCloseKey)> opened(raw, RegCloseKey);
+        wstring data(text.size() + 1, L'\0');
+        DWORD type = 0, size = static_cast<DWORD>(data.size() * sizeof(wchar_t));
+        status = RegQueryValueExW(raw, name.c_str(), nullptr, &type,
+                                  reinterpret_cast<BYTE*>(data.data()), &size);
+        if (status == ERROR_FILE_NOT_FOUND) return false;
+        check(status != ERROR_MORE_DATA, conflict);
+        check(status == ERROR_SUCCESS, failure);
         if (text.empty()) {
-            check(type == REG_NONE && length == 0, conflict);
+            check(type == REG_NONE && size == 0, conflict);
         } else {
-            check(type == REG_SZ && length == (text.size() + 1) * sizeof(wchar_t), conflict);
-            wstring data(text.size() + 1, L'\0');
-            check(RegGetValueW(root, key.c_str(), name.c_str(), RRF_RT_REG_SZ, nullptr,
-                               data.data(), &length) == ERROR_SUCCESS, failure);
-            data.pop_back();
-            check(data == text, conflict);
+            check(type == REG_SZ && size == data.size() * sizeof(wchar_t) &&
+                  data.back() == 0 && data.compare(0, text.size(), text) == 0, conflict);
         }
         return true;
     }
 
     void add(HKEY root) const {
+        HKEY raw = nullptr;
+        check(RegCreateKeyExW(root, key.c_str(), 0, nullptr, 0, KEY_SET_VALUE,
+                              nullptr, &raw, nullptr) == ERROR_SUCCESS, failure);
+        std::unique_ptr<std::remove_pointer_t<HKEY>, decltype(&RegCloseKey)> opened(raw, RegCloseKey);
         auto bytes = static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t));
-        check(RegSetKeyValueW(root, key.c_str(), name.c_str(), text.empty() ? REG_NONE : REG_SZ,
-                              text.empty() ? nullptr : text.c_str(), text.empty() ? 0 : bytes) == ERROR_SUCCESS,
-              failure);
+        check(RegSetValueExW(raw, name.c_str(), 0, text.empty() ? REG_NONE : REG_SZ,
+                             reinterpret_cast<const BYTE*>(text.c_str()), text.empty() ? 0 : bytes)
+              == ERROR_SUCCESS, failure);
     }
 
     void remove(HKEY root) const {

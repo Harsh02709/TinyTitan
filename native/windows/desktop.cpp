@@ -62,9 +62,9 @@ Files choose(HWND owner, bool folders, bool many) {
     Files paths;
     for (DWORD i = 0; i < count; ++i) {
         Com<IShellItem> item;
-        PWSTR path;
+        PWSTR path = nullptr;
         check(SUCCEEDED(items.p->GetItemAt(i, &item.p)) &&
-              SUCCEEDED(item.p->GetDisplayName(SIGDN_FILESYSPATH, &path)), failed);
+              SUCCEEDED(item.p->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path, failed);
         std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> name(path, CoTaskMemFree);
         paths.emplace_back(path);
     }

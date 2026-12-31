@@ -16,6 +16,7 @@ int main() {
                         nullptr, &key, &created) != ERROR_SUCCESS) return 1;
     if (created != REG_CREATED_NEW_KEY) { RegCloseKey(key); return 1; }
     int result = 1;
+    const wchar_t* stage = L"Setup";
     try {
         const fs::path app = L"C:\\Some folder & \u03a9\\TinyTitanDesktop.exe";
         const Value existing{L".harsh", L"", L"Other.Archive"};
@@ -27,22 +28,28 @@ int main() {
                             quote(app) + L" --extract \"%1\""};
         existing.add(key);
         other.add(key);
+        stage = L"Enable";
         configure(key, app, true);
+        stage = L"Re-enable";
         configure(key, app, true);
+        stage = L"Check existing values";
         check(existing.exists(key) && other.exists(key) && association.exists(key), L"Association");
+        stage = L"Check commands";
         check(action.exists(key) && restore.exists(key), L"Command line quoting");
+        stage = L"Conflict";
         for (bool enable : {true, false}) {
             bool refused = false;
             try { configure(key, L"C:\\Another copy\\TinyTitanDesktop.exe", enable); }
             catch (const wchar_t*) { refused = true; }
             check(refused && action.exists(key) && restore.exists(key), L"Conflicting application");
         }
+        stage = L"Remove";
         configure(key, app, false);
         configure(key, app, false);
         check(!association.exists(key) && !action.exists(key) && !restore.exists(key), L"Removal");
         check(existing.exists(key) && other.exists(key), L"Preserve existing associations");
         result = 0;
-    } catch (const wchar_t* error) { std::wcerr << error << L'\n'; }
+    } catch (const wchar_t* error) { std::wcerr << stage << L" - " << error << L'\n'; }
     catch (...) {}
     RegCloseKey(key);
     if (RegDeleteTreeW(HKEY_CURRENT_USER, temp.c_str()) != ERROR_SUCCESS) return 1;
