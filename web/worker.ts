@@ -1,4 +1,5 @@
 // Made By Harsh Khatri (Harsh02709)
+import { onBackup, type BackupJob } from './backup-worker'
 import { onBenchmark, type BenchmarkJob } from './benchmark-worker'
 import { checkName, crc32, type Source } from './common'
 import { newTree, toFile, type Destination } from './disk'
@@ -104,7 +105,8 @@ async function run(job: Job): Promise<Reply> {
   return { kind:'saved', folder:job.disk.folder }
 }
 
-self.onmessage = ({ data }: MessageEvent<Job | BenchmarkJob>) => {
+self.onmessage = ({ data }: MessageEvent<Job | BenchmarkJob | BackupJob>) => {
+  if (data.kind === 'backup') return void onBackup(data)
   if (data.kind === 'benchmark') return void onBenchmark(data)
   run(data).then(send).catch(error => {
     const message = error instanceof DOMException ? 'Could not read or write files. Check access, free space and browser storage.' :

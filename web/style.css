@@ -120,3 +120,11 @@ li button.square,li input[type=checkbox] { flex:none }
   .row .actions { width:100%; justify-content:space-between; gap:0 }
   .actions button, .actions .button { max-width:100%; white-space:normal }
 }
+.after-drop { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:4px 16px; margin-top:12px }
+.after-drop aside { margin-top:0 }
+.after-drop a { display:inline-flex; align-items:center; gap:7px; font-size:14px; font-weight:600; color:var(--link); min-height:44px; text-decoration:none }
+.after-drop a:hover { text-decoration:underline }
+.after-drop a svg { width:17px }
+@media(max-width:720px) {
+  .after-drop { flex-direction:column; margin-top:18px }
+}

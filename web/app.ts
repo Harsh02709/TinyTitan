@@ -2,6 +2,7 @@
 import { checkName, validatePaths, type Source, type Preset } from './common'
 import { canStage, cleanTemporary, temporary } from './disk'
 import { startOffline, offlineHelp, resetLocal } from './offline'
+import { mountBackup } from './backup'
 import { mountBenchmark } from './benchmark'
 import { icon } from './icons'
 import { drop, selected, demo, folderInput } from './files'
@@ -11,8 +12,8 @@ const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
 const input = (id: string) => $(id) as HTMLInputElement
 const screen = $('#screen')
 const routes = ['compress', 'extract', 'benchmark', 'help'] as const
-type Route = typeof routes[number] | 'about'
-const titles = { compress: 'Compress files', extract: 'Extract files', benchmark: 'Benchmark', help: 'Help', about: 'About TinyTitan' }
+type Route = typeof routes[number] | 'about' | 'backup'
+const titles = { compress: 'Compress files', extract: 'Extract files', benchmark: 'Benchmark', help: 'Help', about: 'About TinyTitan', backup: 'Versioned Backup' }
 const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1)
 const bytes = (n: number) => {
   const power = n ? Math.max(0, Math.min(4, Math.floor(Math.log(n) / Math.log(1000)))) : 0
@@ -105,7 +106,8 @@ function choose() {
       ${pack ? `<button id="directory">${icon('folder')}Choose folder</button>` : ''}
     </div>
     ${pack ? `<button class="link sample" id="sample">${icon('sample')}Try a sample</button>` : ''}
-  </section>${privacy}`)
+  </section><div class="after-drop">${privacy}
+    <a href="#backup">${icon('folder')}${pack ? 'Versioned Backup' : 'Open a versioned backup'}</a></div>`)
 }
 
 function options() {
@@ -149,6 +151,8 @@ function hint() {
 function inspect() {
   show(`<section><div class="row"><strong>${escape(archive!.name)} · ${format.toUpperCase()}</strong>${again}</div>
     <div class="row"><span id="count"></span><button class="link" id="toggle">Toggle all</button></div>
+    ${format === 'harsh' && items[0]?.path === 'backup.txt'
+      ? '<p>Looking for snapshots? Open the file in <a href="#backup">Versioned Backup</a> to restore a version.</p>' : ''}
     ${list(items,'select')}
     <div class="actions">${picker ? '<button id="restore-disk" class="primary">' + icon('folder') + 'Restore to folder</button>' : ''}
     <button id="unpack" class="${picker ? '' : 'primary'}">Extract selected ${icon('arrow')}</button>
@@ -298,11 +302,13 @@ function render() {
   if (route === 'compress') return files.length ? selection() : choose()
   if (route === 'extract') return items.length ? inspect() : choose()
   if (route === 'benchmark') return mountBenchmark(screen, tool.signal)
+  if (route === 'backup') return mountBackup(screen, tool.signal)
   show(route === 'help' ? `<section>
     <h2>How do I share an archive?</h2><p>Use ZIP for built-in desktop and phone extractors. Choose Store to skip compression. Fast, Balanced and Maximum vary the search effort. Ultra compares multiple streams. Automatic samples the file.</p>
     <h2>What opens .harsh?</h2><p>Choose Extract here or use the TinyTitan native CLI. This format uses independent blocks with run-length or LZ77 compression, optionally with Huffman codes. Standard ZIP tools cannot open it.</p>
     <h2>Do files get uploaded?</h2><p>No. Your browser downloads the tools and processes your data locally. Use a current browser with DEFLATE support. Downloads are limited to 256 MiB. Drop a folder to include empty subfolders. Basic folder inputs can omit them.</p>
     <h2>How do I keep folders?</h2><p>Use Restore to folder in supported desktop browsers, or Save tree as ZIP. Folder jobs accept up to 4 GiB of input or restored data. ZIP32 has a separate limit below 4 GiB for the complete archive. Allow space for a temporary archive and the saved copy. Check a destination for incomplete output after an interruption.</p>
+    <h2>Can I keep multiple versions?</h2><p>Open <a href="#backup">Versioned Backup</a> to save several snapshots in one .ttbackup file. Add a complete folder each time. Matching chunks share space. Keep your previous copy until you restore and check the new one.</p>
     <h2>Why did it grow?</h2><p>Photos, video and other compressed files often have little repetition left. Every archive also needs names and headers.</p>
     <h2>Can I recover damaged files?</h2><p>Try the original copy. Encrypted, ZIP64 and damaged archives are unsupported. CRC-32 detects accidental damage, not tampering. Test a backup by extracting it and comparing all bytes before retiring the original.</p>
     ${offlineHelp}</section>` :
@@ -427,7 +433,7 @@ window.addEventListener('pagehide', () => {
   if (worker || scan) cancel('Cancelled. Originals are unchanged.')
 })
 window.addEventListener('pageshow', e => {
-  if (e.persisted && route === 'benchmark') navigate()
+  if (e.persisted && (route === 'benchmark' || route === 'backup')) navigate()
 })
 window.onhashchange = navigate
 navigate()

@@ -5,6 +5,14 @@ the sample. The browser builds a ZIP or .harsh archive, reads it back and compar
 bytes before offering a download. Use Extract to inspect paths, check CRC-32
 and download selected files. No service receives the input.
 
+## Back up a project
+
+[Versioned Backup](docs/BACKUP.md) keeps snapshots together in one
+`.ttbackup` file. Unchanged chunks share space after a full byte comparison.
+Restore individual versions as verified ZIPs. Try **Three game builds** to
+see a rename, deletion and one-byte edit. The current limits are 32 versions,
+4,096 total entries and 64 MiB of input across all versions.
+
 ## Compare and work offline
 
 Open [Benchmark](docs/BENCHMARK.md) in the app to measure ZIP and .harsh
