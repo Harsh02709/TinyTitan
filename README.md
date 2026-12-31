@@ -24,6 +24,13 @@ all restored bytes. The default is a 10 MB synthetic game log.
 Wait for **Ready offline** in Help before disconnecting. Reopen the same
 address to use the app. See [offline storage and updates](docs/OFFLINE.md).
 
+## Windows desktop
+
+Drag files or folders into [TinyTitan for Windows](docs/WINDOWS.md), choose
+one archive or a batch, then select an unused destination. The desktop
+application uses the same local `.harsh` tool as the CLI. Keep the packaged
+executables and ICU libraries together. Use the website for ZIP.
+
 ## Develop and test
 
 Use Node.js 24 with npm, Python 3.10 or newer, CMake 3.20+, a C++20 compiler,

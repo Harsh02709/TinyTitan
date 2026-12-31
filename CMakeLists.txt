@@ -6,9 +6,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(MSVC)
-  add_compile_options(/W4 /utf-8)
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/W4;/utf-8>")
 else()
-  add_compile_options(-Wall -Wextra -Wpedantic)
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic>")
 endif()
 
 add_library(codec STATIC engine/codec.cpp)
@@ -32,4 +32,8 @@ if(BUILD_TESTING)
   add_test(NAME codec COMMAND codec_test)
   add_test(NAME cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/native/test_cli.py
            $<TARGET_FILE:tinytitan>)
+endif()
+
+if(WIN32)
+  add_subdirectory(native/windows)
 endif()

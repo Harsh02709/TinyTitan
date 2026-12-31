@@ -7,4 +7,5 @@
 - The CLI also handles batch-compress, batch-extract and multi-archive test with shared limits. Linux release and ASan/UBSan CTests passed. Windows Server 2022 x64 CI built and tested the CLI package. Linux restored 4 GiB + 1 byte from compressed and independently stored archives.
 - ZIP reports full-file selection and CRC passes. Browser tests wait for route changes before choosing files.
 - Extract searches paths and checks selected CRCs without output. Advanced .harsh block sizes interoperate with native v1. Linux Chromium checked 1 GB generated logs with both formats and restored both mixed-data trees. Reproduce with docs/LARGE.md.
-- Next, build and exercise the Windows desktop application in Windows CI.
+- Windows builds now include a drag-and-drop desktop app and hidden end-to-end test. See docs/WINDOWS.md. MinGW cross-compilation passed. Interactive Windows testing remains open.
+- Next, verify the packaged GUI in Windows CI and add optional per-user Explorer actions.

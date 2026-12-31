@@ -41,7 +41,10 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path portable
           Copy-Item build/Release/tinytitan.exe,icu/bin64/icuuc78.dll,icu/bin64/icudt78.dll,docs/NATIVE.md portable/
+          Copy-Item build/Release/TinyTitanDesktop.exe,docs/WINDOWS.md portable/
           Copy-Item icu/LICENSE portable/ICU-LICENSE.txt
+          $app = Start-Process ./portable/TinyTitanDesktop.exe -ArgumentList '--smoke-test' -PassThru
+          if (-not $app.WaitForExit(45000) -or $app.ExitCode -ne 0) { throw 'Desktop round trip failed' }
           ./portable/tinytitan.exe version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./portable/tinytitan.exe compress check.harsh tests/golden.hex
