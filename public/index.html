@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Compress, extract and benchmark archives locally in your browser with TinyTitan.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>TinyTitan</title>
+  <link rel="icon" href="./icon.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header><div class="wrap">
+    <a href="#compress" class="logo"><img src="./icon.svg" width="38" height="38" alt="">TinyTitan</a>
+    <nav aria-label="Tools"></nav>
+    <button id="theme" class="square"></button>
+  </div></header>
+  <main><div id="screen"></div><div role="alert" id="error"></div></main>
+  <footer class="wrap">
+    <span>Made By Harsh Khatri (<a href="https://github.com/Harsh02709" rel="noreferrer">Harsh02709</a>)</span>
+    <a href="#about">About TinyTitan</a>
+  </footer>
+  <input type="file" id="files" multiple hidden>
+  <input type="file" id="folder" webkitdirectory multiple hidden>
+  <noscript>Enable JavaScript to use the local archive tools.</noscript>
+</body>
+</html>

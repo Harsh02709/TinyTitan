@@ -1,0 +1,328 @@
+// Made By Harsh Khatri (Harsh02709)
+import { checkName, validatePaths, type Source, type Preset } from './common'
+import { icon } from './icons'
+import { drop, selected, demo } from './files'
+import { type Job, type Reply, type Stats, type Info, limit } from './jobs'
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
+const input = (id: string) => $(id) as HTMLInputElement
+const screen = $('#screen')
+const routes = ['compress', 'extract', 'benchmark', 'help'] as const
+type Route = typeof routes[number] | 'about'
+const titles = { compress: 'Compress files', extract: 'Extract files', benchmark: 'Benchmark', help: 'Help', about: 'About TinyTitan' }
+const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1)
+const bytes = (n: number) => {
+  const power = n ? Math.min(4, Math.floor(Math.log(n) / Math.log(1000))) : 0
+  return (n / 1000 ** power).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ' + ['B','KB','MB','GB','TB'][power]
+}
+const ms = (n: number) => n < 1000 ? n.toFixed(1) + ' ms' : (n / 1000).toFixed(2) + ' s'
+const rate = (n: number, t: number) => t > 0 ? bytes(n * 1000 / t) + '/s' : '—'
+const escape = (s: string) => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+let route: Route = 'compress'
+let files: Source[] = []
+let archive: File | undefined
+let items: Info[] = []
+let chosen = new Set<string>()
+let name = 'archive'
+let preset: Preset = 'balanced'
+let worker: Worker | undefined
+let scan: AbortController | undefined
+let page = 0
+let urls: string[] = []
+const revoke = () => { urls.forEach(url => URL.revokeObjectURL(url)); urls = [] }
+const privacy = `<aside>${icon('shield')} <span>Processed locally. Your files never leave your device.</span></aside>`
+const again = '<button id="reset">Start over</button>'
+
+$('nav').innerHTML = routes.map(r => `<a href="#${r}">${icon(r)}${titleCase(r)}</a>`).join('')
+function theme(dark: boolean) {
+  document.documentElement.classList.toggle('dark', dark)
+  $('#theme').innerHTML = icon(dark ? 'sun' : 'moon')
+  $('#theme').ariaLabel = dark ? 'Use light theme' : 'Use dark theme'
+}
+let dark = matchMedia('(prefers-color-scheme:dark)').matches
+try { dark = JSON.parse(localStorage.getItem('dark') ?? String(dark)) } catch {}
+theme(dark)
+$('#theme').onclick = () => {
+  theme(dark = !dark)
+  try { localStorage.setItem('dark', JSON.stringify(dark)) } catch {}
+}
+
+function show(body: string) {
+  $('#error').textContent = ''
+  screen.innerHTML = `<h1>${titles[route]}</h1>${body}`
+}
+function fail(error: unknown) {
+  $('#error').textContent = error instanceof Error ? error.message : String(error)
+}
+function clear() {
+  revoke()
+  worker?.terminate()
+  worker = undefined
+  scan?.abort()
+  scan = undefined
+  files = []
+  archive = undefined
+  items = []
+  chosen.clear()
+  page = 0
+  name = 'archive'
+  preset = 'balanced'
+}
+
+function choose() {
+  const pack = route === 'compress'
+  show(`<section class="drop">
+    <img class="box" src="./box.svg" alt="">
+    <h2>${pack ? 'Drop files or folders here' : 'Drop an archive here'}</h2>
+    <p>${pack ? 'or choose from your device' : 'Open a ZIP archive from your device'}</p>
+    <div class="actions">
+      <button class="primary" id="pick">${icon('plus')}${pack ? 'Choose files' : 'Choose archive'}</button>
+      ${pack ? `<button id="directory">${icon('folder')}Choose folder</button>` : ''}
+    </div>
+    ${pack ? `<button class="link sample" id="sample">${icon('sample')}Try a sample</button>` : ''}
+  </section>${privacy}`)
+}
+
+function options() {
+  return `<label>Preset<select id="preset">${['fast','balanced','maximum','ultra','auto','store'].map(p =>
+    `<option value="${p}" ${p === preset ? 'selected' : ''}>${p === 'auto' ? 'Automatic' : titleCase(p)}</option>`).join('')}</select></label>`
+}
+
+function list(entries: {path: string; dir: boolean; size: number; blob?: Blob}[], mode: 'add' | 'select' | 'save') {
+  page = Math.min(page, Math.max(0, Math.ceil(entries.length / 50) - 1))
+  const rows = entries.slice(page * 50, page * 50 + 50).map(({ path, dir, size, blob }, i) => {
+    const idx = page * 50 + i
+    let action = ''
+    if (mode === 'add') action = `<button class="square" data-remove="${idx}" aria-label="Remove ${escape(path)}">${icon('close')}</button>`
+    if (mode === 'select') action = `<input type="checkbox" data-item="${idx}" aria-label="Select ${escape(path)}" ${chosen.has(path) ? 'checked' : ''}>`
+    if (mode === 'save' && !dir && blob) action = download(blob, path.split('/').pop()!)
+    return `<li>${icon(dir ? 'folder' : 'file')}<bdi>${escape(path)}${dir ? '/' : ''}</bdi><small>${dir ? '' : bytes(size)}</small>${action}</li>`
+  }).join('')
+  return `<ul>${rows}</ul>` + (entries.length > 50 ? `<div class="actions"><button id="prev" ${!page ? 'disabled' : ''}>Previous</button>${page+1} / ${Math.ceil(entries.length/50)}<button id="next" ${(page+1)*50 >= entries.length ? 'disabled' : ''}>Next</button></div>` : '')
+}
+
+let restored: Source[] | undefined
+const withSize = (f: Source) => ({ ...f, size: f.blob.size })
+function selection() {
+  const count = files.length
+  const total = files.reduce((s,f) => s + f.blob.size, 0)
+  show(`<section><div class="row"><strong>${count} item${count === 1 ? '' : 's'} · ${bytes(total)}</strong>
+    <div class="actions"><button class="link" id="pick">Add files</button><button class="link" id="directory">Add folder</button><button class="link" id="reset">Clear</button></div></div>
+    ${list(files.map(withSize), 'add')}
+    <div class="fields"><label>Archive name<input id="name" value="${escape(name)}" maxlength="245"></label><label>Format<select id="format"><option>ZIP</option></select></label>${options()}</div>
+    <p id="hint"></p><button id="pack" class="primary">Compress ${icon('arrow')}</button>
+    </section>${privacy}`)
+  hint()
+}
+function hint() {
+  $('#hint').textContent = preset === 'ultra' ? 'Ultra tries multiple encodings and needs more time and memory.' :
+    preset === 'auto' ? 'Samples three regions to choose Store or DEFLATE.' : ''
+}
+function inspect() {
+  show(`<section><div class="row"><strong>${escape(archive!.name)}</strong>${again}</div>
+    <div class="row"><span id="count"></span><button class="link" id="toggle">Toggle all</button></div>
+    ${list(items,'select')}<button id="unpack" class="primary">Extract selected ${icon('arrow')}</button></section>`)
+  updateCount()
+}
+function updateCount() {
+  $('#count').textContent = chosen.size + ' selected · ' + bytes(items.reduce((s,i) => s + (chosen.has(i.path) ? i.size : 0), 0))
+  input('#unpack').disabled = !chosen.size
+}
+function download(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  urls.push(url)
+  return `<a class="button primary" href="${url}" download="${escape(filename)}">${icon('down')}Download</a>`
+}
+function stats(s: Stats) {
+  const diff = s.input - s.output
+  return `<h2 class="verified">${icon('check')} Verified against original</h2>
+    <dl>${[
+      ['Original', bytes(s.input)], ['Archive', bytes(s.output)],
+      [diff < 0 ? 'Increased by' : 'Saved', bytes(Math.abs(diff)) + (s.input ? ' (' + Math.abs(100*diff/s.input).toFixed(2) + '%)' : '')],
+      ['Compression', ms(s.pack) + ' · ' + rate(s.input, s.pack)], ['Extraction with CRC', ms(s.unpack)], ['Byte comparison', ms(s.compare)],
+      ['Total', ms(s.total)], ['Method', s.methods.join(', ') || 'Directory only']
+    ].map(([key,value]) => `<div><dt>${key}</dt><dd>${value}</dd></div>`).join('')}</dl>
+    ${diff < 0 ? '<p>This archive is larger. You can keep the originals and start over.</p>' : ''}`
+}
+
+let packed: File | undefined
+function result(data: Reply) {
+  switch (data.kind) {
+    case 'error': render(); fail(data.message); break
+    case 'index':
+      items = data.entries
+      chosen = new Set(items.map(i => i.path))
+      inspect()
+      break
+    case 'packed':
+      packed = new File([data.archive], name + '.zip')
+      show(`<section>${stats(data.stats)}<div class="actions">${download(packed,packed.name)}<button id="open">Inspect archive</button>${again}</div></section>`)
+      break
+    case 'restored':
+      revoke()
+      restored = data.files
+      if (page * 50 >= restored.length) page = 0
+      show(`<section><div class="row"><h2 class="verified">${icon('check')} CRC-32 passed</h2>${again}</div>
+        <p>Download files individually. Browser downloads use the filename only.</p>${list(restored.map(withSize),'save')}</section>`)
+      break
+    case 'score':
+      show(`<section>${stats(data.stats)}${again}</section>`)
+      break
+  }
+}
+function busy() {
+  revoke()
+  show(`<section aria-live="polite"><h2 id="stage">Scanning</h2><progress></progress><p id="meter"></p><button id="cancel">Cancel</button></section>`)
+}
+function run(job: Job) {
+  busy()
+  const w = worker = new Worker('./worker.js', { type: 'module' })
+  w.onerror = e => { e.preventDefault(); cancel('Worker stopped. Try a smaller input or reload the page.') }
+  w.onmessage = ({ data }: MessageEvent<Reply>) => {
+    if (worker !== w) return
+    if (data.kind === 'progress') {
+      const bar = $('progress') as HTMLProgressElement
+      $('#stage').textContent = data.stage
+      if (data.total) bar.value = data.bytes / data.total
+      else bar.removeAttribute('value')
+      $('#meter').textContent = data.total ? bytes(data.bytes) + ' of ' + bytes(data.total) + ' · ' + rate(data.bytes, data.ms) : ''
+      return
+    }
+    w.terminate()
+    worker = undefined
+    result(data)
+  }
+  w.postMessage(job)
+}
+function cancel(message: string) {
+  worker?.terminate()
+  worker = undefined
+  scan?.abort()
+  scan = undefined
+  render()
+  fail(message)
+}
+function render() {
+  restored = undefined
+  packed = undefined
+  if (route === 'compress') return files.length ? selection() : choose()
+  if (route === 'extract') return items.length ? inspect() : choose()
+  if (route === 'benchmark') {
+    show(`<section><h2>ZIP round trip</h2><p>${files.length ? escape(files[0].path) : 'Repeating text · 10 MB (10,000,000 bytes)'}</p>
+      ${options()}<p id="hint"></p><div class="actions"><button id="bench" class="primary">Run benchmark</button><button id="pick">Choose file</button>${files.length ? again : ''}</div></section>${privacy}`)
+    hint()
+    return
+  }
+  show(route === 'help' ? `<section>
+    <h2>How do I share an archive?</h2><p>Use ZIP for built-in desktop and phone extractors. Choose Store to skip compression. Fast, Balanced and Maximum vary the search effort. Ultra compares multiple streams. Automatic samples the file.</p>
+    <h2>Do files get uploaded?</h2><p>No. Your browser downloads the tools and processes your data locally. Use a current browser with DEFLATE support. Downloads are limited to 256 MiB. Drop a folder to include empty subfolders. Folder inputs can omit them.</p>
+    <h2>Why did it grow?</h2><p>Photos, video and other compressed files often have little repetition left. Every archive also needs names and headers.</p>
+    <h2>Can I recover damaged files?</h2><p>Try the original copy. Encrypted, ZIP64 and damaged archives are unsupported. CRC-32 detects accidental damage, not tampering. Test a backup by extracting it and comparing all bytes before retiring the original.</p></section>` :
+    `<section><h2>Local archive tools</h2><p>TinyTitan creates, checks and restores lossless archives in your browser. No account or server processing is required.</p><a href="./fflate.txt">fflate license</a></section>`)
+}
+
+function add(next: Source[]) {
+  if (!next.length) throw Error('No files found. Try dropping the folder here.')
+  if (route === 'extract' || route === 'benchmark') {
+    if (next.length !== 1 || next[0].dir) throw Error('Choose a single file.')
+    if (route === 'extract') {
+      archive = next[0].blob as File
+      items = []
+      return run({ kind:'scan', archive })
+    }
+    files = next
+  } else {
+    validatePaths([...files, ...next])
+    files = files.concat(next)
+  }
+  page = 0
+  render()
+}
+for (const id of ['#files','#folder']) {
+  const control = input(id)
+  control.onchange = () => {
+    try { if (control.files?.length) add(selected(control.files)) } catch (e) { fail(e) }
+    control.value = ''
+  }
+}
+screen.oninput = e => {
+  const target = e.target as HTMLInputElement
+  if (target.id === 'name') name = target.value
+  if (target.id === 'preset') { preset = target.value as Preset; hint() }
+  if (target.dataset.item) {
+    const path = items[Number(target.dataset.item)].path
+    if (target.checked) chosen.add(path)
+    else chosen.delete(path)
+    updateCount()
+  }
+}
+
+screen.onclick = e => {
+  const b = (e.target as Element).closest('button')
+  if (!b) return
+  try {
+    if (b.dataset.remove) {
+      const item = files[Number(b.dataset.remove)]
+      files = files.filter(f => item !== f && !(item.dir && f.path.startsWith(item.path + '/')))
+      render()
+    }
+    switch (b.id) {
+      case 'pick':
+        input('#files').multiple = route === 'compress'
+        input('#files').click()
+        break
+      case 'directory': input('#folder').click(); break
+      case 'sample': add(demo()); break
+      case 'next': case 'prev':
+        page += b.id === 'next' ? 1 : -1
+        if (restored) result({ kind:'restored', files: restored })
+        else render()
+        break
+      case 'reset': clear(); render(); break
+      case 'cancel': cancel('Cancelled. Originals are unchanged.'); break
+      case 'pack': case 'bench':
+        if (b.id === 'pack') checkName(name + '.zip')
+        if (!name.trim()) throw Error('Enter an archive name.')
+        run({ kind:b.id, files: files.length ? files : demo(true), preset, format:'zip' })
+        break
+      case 'toggle': chosen = chosen.size === items.length ? new Set() : new Set(items.map(i => i.path)); inspect(); break
+      case 'unpack':
+        limit(items.reduce((s,i) => s + (chosen.has(i.path) ? i.size : 0), 0))
+        run({ kind:'unpack', archive:archive!, paths:[...chosen] })
+        break
+      case 'open': location.hash = 'extract'; break
+    }
+  } catch (e) { fail(e) }
+}
+window.ondragover = e => { e.preventDefault(); $('.drop')?.classList.add('over') }
+window.ondragleave = e => { if (!e.relatedTarget) $('.drop')?.classList.remove('over') }
+window.ondrop = async e => {
+  e.preventDefault()
+  if (!e.dataTransfer || worker || scan || route === 'help' || route === 'about') return
+  const controller = scan = new AbortController()
+  busy()
+  try {
+    const sources = await drop(e.dataTransfer, controller.signal)
+    controller.signal.throwIfAborted()
+    scan = undefined
+    add(sources)
+  } catch (error) {
+    if (!controller.signal.aborted) { scan = undefined; render(); fail(error) }
+  }
+}
+function navigate() {
+  const next = location.hash.slice(1) as Route
+  route = Object.hasOwn(titles,next) ? next : 'compress'
+  document.title = titles[route] + ' · TinyTitan'
+  document.querySelectorAll('nav a').forEach(a => {
+    if (a.getAttribute('href') === '#' + route) a.setAttribute('aria-current','page')
+    else a.removeAttribute('aria-current')
+  })
+  const file = route === 'extract' ? packed : undefined
+  clear()
+  render()
+  if (file) add([{path:file.name,dir:false,blob:file}])
+  window.scrollTo(0,0)
+}
+window.onhashchange = navigate
+navigate()

@@ -1,0 +1,21 @@
+{
+  "name": "tinytitan",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "preview": "python3 -m http.server 4173 --bind 127.0.0.1 --directory dist",
+    "test": "tsx --test tests/*.test.ts",
+    "browser": "playwright test",
+    "wasm": "bash engine/build-wasm.sh"
+  },
+  "dependencies": {
+    "fflate": "0.8.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "esbuild": "0.27.4",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3"
+  }
+}

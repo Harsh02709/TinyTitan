@@ -1,0 +1,58 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+
+async function download(page: Page) {
+  const wait = page.waitForEvent('download')
+  await page.getByText('Download', { exact:true }).click()
+  const file = await wait
+  return readFile(await file.path())
+}
+
+test('local ZIP creation, download and restore with a misleading extension', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', r => requests.push(r.url()))
+  await page.goto('./')
+  const payload = Buffer.from(Array.from({length: 555555}, (_, i) => i % 256))
+  await page.locator('#files').setInputFiles({ name: 'खेल🎲.dat', mimeType: '', buffer: payload })
+  await page.locator('#name').fill('save')
+  await page.locator('#pack').click()
+  await expect(page.locator('.verified')).toContainText('Verified against original')
+  const zip = await download(page)
+  expect(zip.subarray(0, 2).toString()).toBe('PK')
+  await page.locator('nav a[href="#extract"]').click()
+  await page.locator('#files').setInputFiles({name:'input.bin',mimeType:'',buffer:zip})
+  await expect(page.locator('li')).toContainText('खेल🎲.dat')
+  await page.locator('#unpack').click()
+  await expect(page.locator('.verified')).toContainText('CRC-32 passed')
+  expect((await download(page)).equals(payload)).toBe(true)
+  for (const url of requests) expect(url).toMatch(/^http:\/\/127\.0\.0\.1:4173\/TinyTitan\/(app.js|worker.js|icon.svg|box.svg|style.css|codec.wasm|sw.js)?$/)
+})
+
+test('sample, keyboard and narrow screens', async ({page}) => {
+  await page.goto('./')
+  for (const width of [360,390,768,1280]) {
+    await page.setViewportSize({width,height:800})
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width)
+    await expect(page.locator('#pick')).toBeInViewport()
+  }
+  await page.locator('#sample').focus()
+  await page.keyboard.press('Enter')
+  await page.locator('#pack').press('Enter')
+  await page.locator('#open').click()
+  await page.locator('#unpack').click()
+  await expect(page.locator('.verified')).toBeVisible()
+})
+
+test('unsafe names, cancellation and recovery', async ({page}) => {
+  await page.goto('./')
+  await page.locator('#files').setInputFiles({name:'aux.txt', mimeType:'', buffer:Buffer.alloc(0)})
+  await expect(page.getByRole('alert')).toContainText('Unsafe')
+  await page.locator('#sample').click()
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('#pack')!.click()
+    document.querySelector<HTMLButtonElement>('#cancel')!.click()
+  })
+  await expect(page.getByRole('alert')).toContainText('Cancelled')
+  await page.locator('#pack').click()
+  await expect(page.locator('.verified')).toBeVisible()
+})

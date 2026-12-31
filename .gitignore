@@ -1,0 +1,8 @@
+node_modules/
+dist/
+build*/
+public/codec.wasm
+test-results/
+playwright-report/
+*.log
+.DS_Store
