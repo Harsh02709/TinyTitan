@@ -146,18 +146,20 @@ test('bound the file size before reading and stop after a write failure', async 
   assert.equal(writes, 4)
 })
 
-test('accept small independent blocks across multiple index pages', async () => {
-  const raw = Buffer.alloc(4097, 98)
+test('batch tiny independent blocks across index pages without losing boundaries or bytes', async () => {
+  const parts = Array.from({ length: 4097 }, (_, i) => Buffer.alloc(i === 4095 ? 65536 : 17, i & 255))
+  parts.push(Buffer.of(255))
+  const raw = Buffer.concat(parts)
   const entry = Buffer.from(golden.subarray(8, 24))
   entry.writeBigUInt64LE(BigInt(raw.length), 8)
-  const descriptor = Buffer.alloc(12)
-  descriptor.writeUInt32LE(1)
-  descriptor.writeUInt32LE(2, 4)
-  descriptor.writeUInt32LE(crc32(raw.subarray(0, 1)), 8)
   const data = [golden.subarray(0, 8), entry]
   let metadata = crc32(entry)
-  for (const value of raw) {
-    data.push(descriptor, Buffer.from([0, value]))
+  for (const part of parts) {
+    const descriptor = Buffer.alloc(12)
+    descriptor.writeUInt32LE(part.length)
+    descriptor.writeUInt32LE(part.length + 1, 4)
+    descriptor.writeUInt32LE(crc32(part), 8)
+    data.push(descriptor, Buffer.from([0]), part)
     metadata = crc32(descriptor, metadata)
   }
   const checksum = Buffer.alloc(4)
@@ -167,7 +169,12 @@ test('accept small independent blocks across multiple index pages', async () => 
   const footer = Buffer.from(golden.subarray(44))
   footer.writeUInt32LE(crc32(checksum, metadata), 5)
   footer.writeBigUInt64LE(BigInt(body.length), 9)
-  assert.deepEqual(await unpack(Buffer.concat([body, footer])), [
-    { path: 'a.txt', dir: false, output: raw },
-  ])
+  const [file] = await readHarsh(new Blob([body, footer]))
+  const restored: Uint8Array[] = []
+  for await (const bytes of file.read()) restored.push(bytes)
+  assert.equal(restored.length, 4)
+  assert.deepEqual(Buffer.concat(restored), raw)
+
+  body[body.length - 5] ^= 1
+  await assert.rejects(unpack(Buffer.concat([body, footer])), /block CRC/)
 })

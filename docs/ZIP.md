@@ -31,6 +31,9 @@ The reader bounds and parses the central directory before trusting any file
 offset. In physical order, the local headers, bodies and descriptors must tile
 the region before the directory exactly. Paths and declared sizes must agree.
 Special files, conflicting names and alternate Unicode paths are rejected.
+This includes link and device metadata in PKWARE Unix and ASi Unix extra
+fields, even when it appears in just one header. Empty entries must have a
+zero CRC. DEFLATE requires a stream even for an empty file or directory.
 The reader accepts valid UTF-8 paths with or without the UTF-8 flag. Legacy
 encodings, split archives, encrypted entries, self-extractors, ZIP64 and
 methods other than Store and DEFLATE are unsupported.

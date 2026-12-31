@@ -4,7 +4,7 @@ import { onBenchmark, type BenchmarkJob } from './benchmark-worker'
 import { checkName, crc32, type Source } from './common'
 import { newTree, toFile, type Destination } from './disk'
 import { limit, type Job, type Reply } from './jobs'
-import { buffer, index, meter, roundTrip, send } from './roundtrip'
+import { buffer, compareSource, index, meter, roundTrip, send } from './roundtrip'
 
 async function* slices(blob: Blob) {
   const block = 1 << 20
@@ -27,13 +27,7 @@ async function saveArchive(disk: Destination & { name: string }, archive: Blob) 
   })
   const verify = meter('Checking saved archive', archive.size)
   if (saved.size !== archive.size) throw Error('Incomplete output.')
-  let offset = 0
-  for await (const bytes of slices(saved)) {
-    const original = new Uint8Array(await archive.slice(offset, offset + bytes.length).arrayBuffer())
-    if (bytes.length !== original.length || bytes.some((b,i) => b !== original[i])) throw Error('Saved archive differs from verified data.')
-    offset += bytes.length
-    verify(bytes.length)
-  }
+  await compareSource(archive, slices(saved), verify)
 }
 
 async function run(job: Job): Promise<Reply> {

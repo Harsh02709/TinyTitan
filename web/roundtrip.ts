@@ -1,6 +1,6 @@
 import { readHarsh, writeHarsh } from './harsh'
 import { readZip, writeZip } from './zip'
-import { validatePaths, type Entry, type Preset, type Source, type Sink } from './common'
+import { validatePaths, type Entry, type Preset, type Progress, type Source, type Sink } from './common'
 import { limit, type Format, type Reply, type Stats } from './jobs'
 
 import { toFile } from './disk'
@@ -30,6 +30,50 @@ export async function index(archive: Blob) {
   return { entries, harsh }
 }
 
+// A DEFLATE reader can emit thousands of small pieces. Read the source once
+// per 1 MiB instead of paying for a separate Blob read for every piece.
+const windowSize = 1 << 20
+
+export async function compareSource(blob: Blob, chunks: AsyncIterable<Uint8Array>, progress: Progress) {
+  let pos = 0, offset = 0, elapsed = 0
+  let source: DataView | undefined
+  for await (const chunk of chunks) {
+    const start = clock()
+    if (chunk.length > blob.size - pos) throw Error('Restored size mismatch.')
+    const data = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+    let i = 0
+    while (i < chunk.length) {
+      if (!source) {
+        const length = Math.min(windowSize, blob.size - pos)
+        source = new DataView(await blob.slice(pos, pos + length).arrayBuffer())
+        if (source.byteLength !== length) throw Error('Source length changed.')
+        offset = 0
+      }
+      const count = Math.min(source.byteLength - offset, chunk.length - i)
+      if (!equalRange(source, offset, data, i, count)) throw Error('Verification failed. The bytes differ from the source.')
+      pos += count
+      i += count
+      offset += count
+      if (offset === source.byteLength) source = undefined
+    }
+    elapsed += clock() - start
+    progress(chunk.length)
+  }
+  if (pos !== blob.size) throw Error('Restored size mismatch.')
+  return elapsed
+}
+
+// DataView accepts unaligned offsets. Compare four bytes at a time using
+// the same byte order on both sides, then check the remaining 0–3 bytes.
+function equalRange(a: DataView, x: number, b: DataView, y: number, length: number) {
+  let i = 0
+  for (; i + 4 <= length; i += 4) {
+    if (a.getUint32(x + i, true) !== b.getUint32(y + i, true)) return false
+  }
+  for (; i < length; i++) if (a.getUint8(x + i) !== b.getUint8(y + i)) return false
+  return true
+}
+
 async function verify(entries: Entry[], files: Source[], total: number) {
   const progress = meter('Verifying bytes', total)
   if (entries.length !== files.length) throw Error('The archive is missing entries.')
@@ -37,19 +81,7 @@ async function verify(entries: Entry[], files: Source[], total: number) {
   for (const [i, entry] of entries.entries()) {
     const { path, dir, blob } = files[i]
     if (entry.path !== path || entry.dir !== dir || entry.size !== blob.size) throw Error('Archive metadata mismatch.')
-    let pos = 0
-    for await (const chunk of entry.read()) {
-      const t = clock()
-      const raw = new Uint8Array(await blob.slice(pos, pos + chunk.length).arrayBuffer())
-      if (raw.length !== chunk.length) throw Error('Source length changed.')
-      for (let j = 0; j < raw.length; j++) {
-        if (raw[j] !== chunk[j]) throw Error('Verification failed. The archive differs from the source.')
-      }
-      pos += raw.length
-      compare += clock() - t
-      progress(raw.length)
-    }
-    if (pos !== blob.size) throw Error('Restored size mismatch.')
+    compare += await compareSource(blob, entry.read(), progress)
   }
   return compare
 }

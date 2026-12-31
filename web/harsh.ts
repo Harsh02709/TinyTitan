@@ -166,20 +166,39 @@ class BlockIndex {
     page[pos + 2] = checksum
   }
 
-  async *unpack(blob: Blob, offset: number, first: number, end: number, expected: number) {
+  async *unpack(blob: Blob, offset: number, first: number, end: number, size: number, expected: number) {
+    if (first === end) return // The index already checked the empty file CRC.
     const take = reader(blob)
+    const wasm = await codec()
+    // A valid archive can have a million one-byte blocks. Avoid creating a
+    // million Blob parts or disk writes while still checking each block.
+    const batch = Math.min(size, 64 * 1024)
+    let pending: Uint8Array | undefined
+    let used = 0
     let crc = 0
     for (let i = first; i < end; i++) {
       const page = this.pages[Math.floor(i / 4096)]
       const pos = (i % 4096) * 3
       const packed = await take(offset + 12, page[pos + 1])
-      const raw = run(await codec(), packed, { expected: page[pos] })
+      const raw = run(wasm, packed, { expected: page[pos] })
       if (crc32(raw) !== page[pos + 2]) throw Error('TinyTitan block CRC-32 check failed.')
       crc = crc32(raw, crc)
       offset += 12 + packed.length
-      yield raw
+      if (pending && used + raw.length > batch) {
+        yield pending.subarray(0, used)
+        pending = undefined
+        used = 0
+      }
+      if (!pending && (raw.length >= batch || i + 1 === end)) {
+        yield raw
+      } else {
+        pending ??= new Uint8Array(batch)
+        pending.set(raw, used)
+        used += raw.length
+      }
     }
     if (crc !== expected) throw Error('TinyTitan file CRC-32 check failed.')
+    if (pending) yield pending.subarray(0, used)
   }
 }
 
@@ -241,7 +260,7 @@ export async function readHarsh(blob: Blob): Promise<Entry[]> {
     const last = blocks.count
     const crc = (await field(4)).getUint32(0, true)
     valid(size > 0 || crc === 0)
-    entries.push({ path, dir, size, crc, read: () => blocks.unpack(blob, start, first, last, crc) })
+    entries.push({ path, dir, size, crc, read: () => blocks.unpack(blob, start, first, last, size, crc) })
   }
 
   valid(offset === end)

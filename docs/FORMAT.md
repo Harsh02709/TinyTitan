@@ -75,6 +75,11 @@ then compare the final entry CRC before accepting the restored file. Any
 mismatch, unsupported field, invalid code, missing byte or surplus data fails
 the operation. A later incompatible layout needs a new version number.
 
+The browser groups adjacent small, CRC-checked blocks into chunks of up to
+64 KiB for downloads and disk writes. A stream of one-byte blocks therefore
+needs only one output chunk per 65,536 bytes. Larger blocks pass through
+individually. Consumers must still read to the end for the file CRC.
+
 The reference implementations enforce the following bounds.
 
 - At most 10,000 entries, 50,000 nodes including implied directories,
@@ -88,6 +93,8 @@ The reference implementations enforce the following bounds.
   case or normalization collisions and file/directory conflicts. Implied
   parents may have explicit directory entries. Compare paths according to
   the host's Unicode and filesystem constraints before creating output.
+  For example, `ẞ/a` and `ss/b` conflict because their parent directories
+  differ only in Unicode case folding.
 
 ## Golden example
 

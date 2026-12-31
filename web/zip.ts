@@ -189,9 +189,15 @@ function filename(data: Uint8Array) {
   }
 }
 
-// The index and local headers must agree on a single path. In particular, never
-// let a secondary Unicode name override the path that passed validation.
-function extras(data: Uint8Array, name: Uint8Array) {
+function regularEntry(type: number, dir: boolean, special: boolean) {
+  if (special || (type && type !== (dir ? 4 : 8))) {
+    throw new Error('Links, devices and special ZIP entries are unsupported.')
+  }
+}
+
+// Both headers must agree on a single path and file type. Some ZIP writers
+// put link targets or device information only in a Unix extra field.
+function extras(data: Uint8Array, name: Uint8Array, dir: boolean) {
   const fields = view(data)
   let pos = 0
   while (pos < data.length) {
@@ -201,6 +207,15 @@ function extras(data: Uint8Array, name: Uint8Array) {
     pos += 4
     requireZip(pos + length <= data.length)
     if (id === 1) throw new Error('ZIP64 archives are unsupported.')
+    if (id === 0x000d) {
+      // PKWARE Unix stores link targets or device numbers after the fixed data.
+      regularEntry(0, dir, length > 12)
+    }
+    if (id === 0x756e) {
+      // ASi Unix has a CRC, mode, size/device and IDs, then an optional link.
+      requireZip(length >= 14 && fields.getUint32(pos, true) === crc32(data.subarray(pos + 4, pos + length)))
+      regularEntry(fields.getUint16(pos + 4, true) >>> 12, dir, length > 14)
+    }
     if (id === 0x7075) {
       requireZip(length === name.length + 5 && fields.getUint8(pos) === 1 &&
         fields.getUint32(pos + 1, true) === crc32(name) &&
@@ -259,7 +274,9 @@ async function directory(blob: Blob) {
     check32(length)
     check32(packed)
     check32(offset)
-    requireZip(index.getUint16(pos + 34, true) === 0 && (method === 8 || packed === length))
+    // Even an empty raw DEFLATE stream needs a final block and end marker.
+    requireZip(index.getUint16(pos + 34, true) === 0 && (method === 8 ? packed >= 2 : packed === length))
+    requireZip(length > 0 || crc === 0)
 
     const nameStart = pos + 46
     const extraStart = nameStart + index.getUint16(pos + 28, true)
@@ -267,15 +284,12 @@ async function directory(blob: Blob) {
     pos = extraEnd + index.getUint16(pos + 32, true)
     requireZip(pos <= size && extraStart > nameStart && extraStart - nameStart <= 1025)
     const name = raw.subarray(nameStart, extraStart)
-    extras(raw.subarray(extraStart, extraEnd), name)
     const full = filename(name)
     const dir = full.endsWith('/')
     const path = dir ? full.slice(0, -1) : full
-    const type = attr >>> 28
-    if ((type && type !== (dir ? 4 : 8)) || (attr & 0x408) || (!dir && (attr & 0x10))) {
-      throw new Error('Links, devices and special ZIP entries are unsupported.')
-    }
-    requireZip(dir ? length === 0 && crc === 0 && packed <= 64 : name.length <= 1024)
+    extras(raw.subarray(extraStart, extraEnd), name, dir)
+    regularEntry(attr >>> 28, dir, Boolean((attr & 0x448) || (!dir && (attr & 0x10))))
+    requireZip(dir ? length === 0 && packed <= 64 : name.length <= 1024)
     records.push({ path, dir, method, flags, offset, packed, size: length, crc })
   }
   requireZip(pos === size)
@@ -366,7 +380,7 @@ export async function readZip(blob: Blob): Promise<Entry[]> {
     const metadata = await take(offset + 30, names + fields)
     const name = metadata.subarray(0, names)
     requireZip(filename(name) === (dir ? path + '/' : path))
-    extras(metadata.subarray(names), name)
+    extras(metadata.subarray(names), name, dir)
 
     const deferred = Boolean(flags & DEFERRED)
     const expected = [crc, packed, size]

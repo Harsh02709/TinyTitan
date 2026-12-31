@@ -132,11 +132,64 @@ test('refuse unsafe paths, duplicate names, aliases and symlinks', async () => {
 `)
   await assert.rejects(unpack(dangerous), /Links/)
   for (const paths of [['../b'], ['/x'], ['C:/x'], ['con.txt'], ['a\\b'], ['A', 'a'],
-    ['e\u0301.txt', 'é.txt'], ['dir', 'dir/file'], ['dir/a', 'Dir/b']]) {
+    ['e\u0301.txt', 'é.txt'], ['dir', 'dir/file'], ['dir/file', 'dir'], ['dir/a', 'Dir/b'],
+    ['ẞ.txt', 'ss.txt'], ['ß/a', 'ẞ/b'], ['clocK$.txt']]) {
     const script = 'for path in ' + JSON.stringify(paths) + ': z.writestr(path,b"")'
     await assert.rejects(unpack(pythonZip(script)), /Unsafe|Duplicate/)
     await assert.rejects(pack(paths.map(p => source(p))), /Unsafe|Duplicate/)
   }
+})
+
+test('allow an explicit directory after descendants and enforce path and tree limits', async () => {
+  const deep = 'd/'.repeat(63) + 'x'
+  const files = [source('a/a/file'), source('a/b/file'), source('a', '', true), source(deep)]
+  assert.equal((await unpack(await pack(files))).size, files.length)
+  await assert.rejects(pack([...files, source('a', '', true)]), /Duplicate/)
+  await assert.rejects(pack([source(deep + '/x')]), /64 levels/)
+  await assert.rejects(pack([source('é'.repeat(128))]), /Unsafe/)
+  await assert.rejects(pack([source(('a'.repeat(255) + '/').repeat(4) + 'x')]), /1,024/)
+  const wide = Array.from({ length: 1000 }, (_, i) => source(i + '/a'.repeat(50)))
+  await assert.rejects(pack(wide), /nested directories/)
+})
+
+test('check empty entries before listing or skipping them', async () => {
+  for (const dir of [true, false]) {
+    const zip = await pack([source('empty', '', dir)])
+    const central = zip.readUInt32LE(zip.length - 6)
+    zip.writeUInt16LE(8, 8)
+    zip.writeUInt16LE(8, central + 10)
+    await assert.rejects(readZip(new Blob([zip])), /structure/)
+    zip.writeUInt16LE(0, 8)
+    zip.writeUInt16LE(0, central + 10)
+    zip.writeUInt32LE(1, 14)
+    zip.writeUInt32LE(1, central + 16)
+    await assert.rejects(readZip(new Blob([zip])), /structure/)
+  }
+})
+
+test('check Unix link metadata in both headers even without external mode bits', async () => {
+  const asi = (mode: number) => pythonZip(`
+    import struct, zlib
+    info = ZipInfo("x")
+    body = struct.pack("<HIHH", ${mode}, 0, 0, 0)
+    info.extra = struct.pack("<HHI", 0x756e, 14, zlib.crc32(body)) + body
+    z.writestr(info, b"data")
+  `)
+  const regular = asi(0o100644)
+  assert.equal((await unpack(regular)).get('x')?.toString(), 'data')
+  regular[31 + 4] ^= 1
+  await assert.rejects(unpack(regular), /structure/)
+  await assert.rejects(unpack(asi(0o120777)), /Links/)
+
+  const link = pythonZip(`
+    import struct
+    info = ZipInfo("x")
+    info.extra = struct.pack("<HH", 0x000d, 18) + bytes(12) + b"target"
+    z.writestr(info, b"")
+  `)
+  // Leave the link metadata only in the local header.
+  link.writeUInt16LE(0xffff, link.readUInt32LE(link.length - 6) + 47)
+  await assert.rejects(unpack(link), /Links/)
 })
 
 test('recognize unsupported compression, encryption and ZIP64', async () => {

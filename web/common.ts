@@ -23,34 +23,49 @@ export function crc32(data: Uint8Array, previous = 0) {
 
 const encoder = new TextEncoder()
 const device = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|clock\$|conin\$|conout\$) *(?:\.|$)/i
-export const fold = (name: string) => name.normalize('NFC').toUpperCase().toLowerCase().normalize('NFC')
+// Lowercase first so capital sharp S, sharp S and "ss" share a key. Uppercase
+// expands ligatures and removes the contextual distinction between σ and ς.
+export const fold = (name: string) => name.normalize('NFC').toLowerCase().toUpperCase().normalize('NFC')
 
 export function checkName(name: string) {
+  const key = fold(name)
   if (!name || /[<>:"\\/|?*\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]|[. ]$|[\ud800-\udfff]/u.test(name) ||
-      device.test(name) || encoder.encode(name).length > 255) {
+      device.test(key) || encoder.encode(name).length > 255) {
     throw Error('Unsafe or unsupported name. Use portable names without reserved characters, device names or trailing dots and spaces.')
   }
+  return key
 }
 
-// Include implied directories. A file can never be an ancestor of another entry.
+// Index one component per node. Repeated parents don't require building and
+// normalizing every full prefix again. A file can never have descendants.
 export function validatePaths(entries: { path: string; dir: boolean }[]) {
   if (entries.length > 10000) throw Error('The archive limit is 10,000 entries.')
-  const nodes = new Map<string, { path: string; dir: boolean; explicit: boolean }>()
+  type Node = { name: string; dir: boolean; explicit: boolean; children?: Map<string, Node> }
+  const root = new Map<string, Node>()
+  const keys = new Map<string, string>()
+  let count = 0
   for (const { path, dir } of entries) {
     const parts = path.split('/')
     if (parts.length > 64 || encoder.encode(path).length > 1024) throw Error('Path exceeds 64 levels or 1,024 UTF-8 bytes.')
-    let prefix = ''
+    let children = root
     for (const [index, name] of parts.entries()) {
-      checkName(name)
-      const last = index === parts.length - 1
-      prefix += (prefix ? '/' : '') + name
-      const key = fold(prefix)
-      const old = nodes.get(key)
-      if (old && (old.path !== prefix || !old.dir || (last && (old.explicit || !dir)))) {
-        throw Error('Duplicate or conflicting paths. Rename items that differ only in case or Unicode spelling.')
+      let key = keys.get(name)
+      if (!key) {
+        key = checkName(name)
+        keys.set(name, key)
       }
-      if (!old || last) nodes.set(key, { path: prefix, dir: !last || dir, explicit: last })
-      if (nodes.size > 50000) throw Error('Too many nested directories.')
+      const last = index === parts.length - 1
+      let node = children.get(key)
+      if (!node) {
+        if (++count > 50000) throw Error('Too many nested directories.')
+        node = { name, dir: !last || dir, explicit: last }
+        children.set(key, node)
+      } else if (node.name !== name || !node.dir || (last && (node.explicit || !dir))) {
+        throw Error('Duplicate or conflicting paths. Rename items that differ only in case or Unicode spelling.')
+      } else if (last) {
+        node.explicit = true
+      }
+      if (!last) children = node.children ??= new Map()
     }
   }
 }

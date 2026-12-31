@@ -20,8 +20,12 @@ putting a private filename into the test archives.
   decompressing each chunk and checking integrity. Restored chunks go to
   the comparator. The test does not write a separate restored file.
 - **Compare bytes** measures the time to re-read the corresponding parts of
-  the input and compare all restored bytes. Any read, checksum, length or
-  byte mismatch stops the run and suppresses the entire report.
+  the input and compare all restored bytes. The [comparator](../web/roundtrip.ts)
+  reads one source window of up to 1 MiB at a time. A 10 MB file takes ten
+  source reads even if DEFLATE emits thousands of small chunks. It checks
+  four bytes at a time, then every trailing byte, including across window
+  boundaries. Any read, checksum, length or byte mismatch stops the run and
+  suppresses the entire report.
 - **Round trip** adds the previous three stages. **Full run** includes shared
   preparation and every timed trial, excluding worker startup, reserving
   temporary file handles, final cleanup and report rendering. Timing uses
