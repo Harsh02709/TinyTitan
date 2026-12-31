@@ -30,17 +30,21 @@ inline wstring quote(const fs::path& path) {
     return L"\"" + text + wstring(trailing, L'\\') + L"\"";
 }
 
+inline fs::path application_path() {
+    wstring module(32768, L'\0');
+    auto n = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+    check(n && n < module.size(), L"Cannot locate the application.");
+    module.resize(n);
+    return fs::path(module);
+}
+
 struct Job {
     Handle process, pipe;
     wstring report;
 
     void start(const Files& args) {
         constexpr auto failed = L"Cannot start tinytitan.exe. Check the installation.";
-        wstring module(32768, L'\0');
-        auto n = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
-        check(n && n < module.size(), failed);
-        module.resize(n);
-        const fs::path folder = fs::path(module).parent_path();
+        const auto folder = application_path().parent_path();
         const fs::path cli = folder / L"tinytitan.exe";
         wstring command = quote(cli);
         for (const auto& arg : args) {

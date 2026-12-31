@@ -1,9 +1,10 @@
 // Made By Harsh Khatri (Harsh02709)
-#include "job.hpp"
+#include "explorer.hpp"
 #include "resource.h"
 
 #include <commctrl.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <shobjidl.h>
 #include <algorithm>
 #include <array>
@@ -100,6 +101,18 @@ INT_PTR CALLBACK about(HWND window, UINT message, WPARAM w, LPARAM l) {
     return FALSE;
 }
 
+INT_PTR CALLBACK explorer_dialog(HWND window, UINT message, WPARAM w, LPARAM) {
+    if (message == WM_CLOSE) {
+        EndDialog(window, IDCANCEL);
+        return TRUE;
+    }
+    if (message != WM_COMMAND) return FALSE;
+    const int action = LOWORD(w);
+    if (action != ENABLE_ACTIONS && action != REMOVE_ACTIONS && action != IDCANCEL) return FALSE;
+    EndDialog(window, action);
+    return TRUE;
+}
+
 struct App {
     HWND window{};
     HFONT title{};
@@ -127,7 +140,7 @@ struct App {
     void ready() {
         bool opening = selected(MODE) == extract;
         bool idle = !job.process;
-        for (int id : {MODE, ADD_FILES, BROWSE, OUTPUT_NAME, ABOUT_BUTTON}) enable(id, idle);
+        for (int id : {MODE, ADD_FILES, BROWSE, OUTPUT_NAME, ABOUT_BUTTON, EXPLORER_BUTTON}) enable(id, idle);
         for (int id : {PRESET, ADD_FOLDER}) enable(id, idle && !opening);
         for (int id : {REMOVE_ITEM, CLEAR_ITEMS}) enable(id, idle && !files.empty());
         enable(IDOK, idle && !files.empty() && !folder.empty());
@@ -288,6 +301,21 @@ struct App {
                 break;
             }
             case CLEAR_ITEMS: files.clear(); refresh(); break;
+            case EXPLORER_BUTTON: {
+                auto action = DialogBoxW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(EXPLORER_DIALOG),
+                                         window, explorer_dialog);
+                check(action != -1, L"Could not open the Explorer settings.");
+                if (action != ENABLE_ACTIONS && action != REMOVE_ACTIONS) break;
+                HKEY classes;
+                check(RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes", 0, KEY_READ | KEY_WRITE,
+                                    &classes) == ERROR_SUCCESS, explorer::failure);
+                std::unique_ptr<std::remove_pointer_t<HKEY>, decltype(&RegCloseKey)> key(classes, RegCloseKey);
+                explorer::configure(key.get(), application_path(), action == ENABLE_ACTIONS);
+                SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+                text(STATUS_TEXT, action == ENABLE_ACTIONS ? L"Explorer actions enabled for this account."
+                                                          : L"Explorer actions removed.");
+                break;
+            }
             case ABOUT_BUTTON:
                 DialogBoxW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(ABOUT_DIALOG), window, about);
                 break;

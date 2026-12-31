@@ -31,6 +31,24 @@ command line. If all paths end in `.harsh`, extraction is preselected.
 Use `--compress` or `--extract` before the paths to specify the action.
 Opening files this way still requires a destination and a button press.
 
+## Optional File Explorer actions
+
+Keep the app in a trusted local folder without percent signs. In TinyTitan,
+choose **Explorer... → Enable** to add **Compress with TinyTitan** for a
+file or folder and **Extract with TinyTitan** for a `.harsh` file. On
+Windows 11, look under **Show more options**. The command opens the app
+with one input selected. Use the desktop app directly for a batch.
+
+TinyTitan also becomes an **Open with** choice for `.harsh`. Windows leaves
+the current default app in place. Choose your preferred default in Windows
+Settings if needed. Only the current Windows account is affected.
+
+Choose **Explorer... → Remove** before moving or deleting the portable folder.
+If a different copy has already registered its actions, remove them from
+that copy first. If Explorer still shows the old choices, reopen its window.
+The registration test uses a temporary registry key outside the shell's
+file associations.
+
 ## Limits and recovery
 
 The app accepts up to 256 top-level items. Reduce the selection if the
