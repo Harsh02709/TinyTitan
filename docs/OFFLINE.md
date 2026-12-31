@@ -30,13 +30,21 @@ asset and an update with a tab still open.
 
 ## Publish
 
-The [Pages workflow](../.github/workflows/pages.yml) tests pull requests into
-`main`, pushes to `main` and manual runs. The build has read-only source access.
-Only a passing build of `main` can upload the contents of `dist/TinyTitan/` for
-deployment. A separate job checks the Pages source before publishing.
+The [Pages workflow](../.github/workflows/pages.yml) tests pull requests,
+pushes to `main` and manual runs. Source access is read-only during the build.
+`npm run check:site` verifies the ten static files, offline digests, WebAssembly
+exports, manifest paths and third-party notice. Only `dist/TinyTitan/` goes
+into the Pages artifact. It contains the project root, so the deployed URL
+has just one `/TinyTitan/` prefix.
 
-For initial setup, a repository administrator selects **Settings → Pages →
-Build and deployment → Source → GitHub Actions**. Run **Test and publish
-TinyTitan** on `main` from the Actions tab. With Pages enabled, later pushes to
-`main` run automatically. Confirm the deployment job succeeds, then repeat an
-online and offline round trip at its published URL.
+1. A repository administrator selects **Settings → Pages → Build and deployment
+   → Source → GitHub Actions**.
+2. In **Actions → Test and publish TinyTitan → Run workflow**, select `main`,
+   check **Publish the tested site to GitHub Pages** and run the workflow.
+   Pushes and pull requests only run the tests.
+3. Check the deployment job. It requires a passing build, the current tip of
+   `main` and an existing workflow-based Pages configuration. It never enables
+   Pages or changes the source. If the branch moved, start a fresh run.
+4. Open the deployment URL. Try the sample as ZIP and .harsh, download both,
+   reopen each in Extract and compare the restored text. Wait for **Ready
+   offline** in Help, disconnect, reload and repeat.

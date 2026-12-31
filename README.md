@@ -39,11 +39,13 @@ npm test
 npm run build
 npx playwright install chromium
 npm run browser
+npm run check:site
 npm run preview
 ```
 
 Open `http://127.0.0.1:4173/TinyTitan/`. Only `dist/TinyTitan/` contains the
-static site. Use `CHROMIUM_PATH` to test an existing Chromium executable.
+static site. See [Pages setup and release checks](docs/OFFLINE.md#publish).
+Use `CHROMIUM_PATH` to test an existing Chromium executable.
 
 For general sharing use ZIP. For .harsh, recipients need TinyTitan. The
 [native CLI](docs/NATIVE.md) can create, list, verify, extract and benchmark
