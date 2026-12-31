@@ -3,6 +3,7 @@ import { checkName, validatePaths, type Source, type Preset } from './common'
 import { canStage, cleanTemporary, temporary } from './disk'
 import { startOffline, offlineHelp, resetLocal } from './offline'
 import { mountBackup } from './backup'
+import { formatChange } from './benchmark-model'
 import { mountBenchmark } from './benchmark'
 import { icon } from './icons'
 import { drop, selected, demo, folderInput } from './files'
@@ -229,7 +230,7 @@ function stats(s: Stats) {
   return `<h2 class="verified">${icon('check')} Verified against original</h2>
     <dl>${[
       ['Original', bytes(s.input)], ['Archive', bytes(s.output)],
-      [diff < 0 ? 'Increased by' : 'Saved', bytes(Math.abs(diff)) + (s.input ? ' (' + Math.abs(100*diff/s.input).toFixed(2) + '%)' : '')],
+      [diff < 0 ? 'Increased by' : 'Saved', bytes(Math.abs(diff)) + (s.input ? ' (' + escape(formatChange(100 * diff / s.input)) + ')' : '')],
       ['Compression', ms(s.pack) + ' · ' + rate(s.input, s.pack)], ['Extraction with CRC', ms(s.unpack)], ['Byte comparison', ms(s.compare)],
       ['Total', ms(s.total)], ['Method', s.methods.join(', ') || 'Directory only']
     ].map(([key,value]) => `<div><dt>${key}</dt><dd>${value}</dd></div>`).join('')}</dl>

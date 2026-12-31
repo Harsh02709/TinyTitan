@@ -1,7 +1,7 @@
 // Made By Harsh Khatri (Harsh02709)
 import { temporary } from './disk'
 import { icon } from './icons'
-import { datasets, presets, sizes, speed, summary, exportReport, type Dataset, type Report } from './benchmark-model'
+import { datasets, presets, sizes, speed, summary, formatChange, exportReport, type Dataset, type Report } from './benchmark-model'
 import type { BenchmarkJob, BenchmarkMessage } from './benchmark-worker'
 import type { Format } from './jobs'
 import type { Preset } from './common'
@@ -17,7 +17,7 @@ function table(report: Report) {
   const columns = formats.map(format => {
     const m = summary(report, format)
     const change = m.savedBytes > 0 ? 'saved' : m.savedBytes < 0 ? 'added' : 'unchanged'
-    const percent = m.savedPercent === null ? '' : Math.abs(m.savedPercent).toFixed(2) + '% '
+    const percent = m.savedPercent === null ? '' : formatChange(m.savedPercent).replace('<', '&lt;') + ' '
     const methods = new Set(report.results.flatMap(round => round[format].methods))
     return [
       number(m.archiveBytes),

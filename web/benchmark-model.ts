@@ -28,6 +28,13 @@ export function median(values: number[]) {
 
 export const speed = (bytes: number, ms: number) => ms > 0 && bytes > 0 ? bytes / 1000 / ms : null
 
+// Avoid reporting a non-empty archive as a 100% saving.
+export function formatChange(savedPercent: number) {
+  if (savedPercent > 99.99 && savedPercent < 100) return '>99.99%'
+  const amount = Math.abs(savedPercent)
+  return amount > 0 && amount < 0.01 ? '<0.01%' : amount.toFixed(2) + '%'
+}
+
 export function metrics(stats: Stats) {
   return {
     archiveBytes: stats.output,

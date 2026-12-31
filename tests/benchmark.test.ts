@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { crc32, gunzipSync } from 'node:zlib'
 import { generate } from '../web/benchmark-data'
-import { datasets, exportReport, median, sizes, speed, type Dataset } from '../web/benchmark-model'
+import { datasets, exportReport, formatChange, median, sizes, speed, type Dataset } from '../web/benchmark-model'
 
 test('v1 sample streams keep stable bytes across page boundaries', () => {
   const fixture = {
@@ -51,4 +51,11 @@ test('median, empty input and sanitized report fields', () => {
   assert.equal(data.median.harsh.savedBytes, -100)
   assert.equal(data.generator, null)
   assert.doesNotMatch(JSON.stringify(data), /private|NaN|Infinity/)
+})
+
+test('displayed savings distinguish near-total compression and tiny changes', () => {
+  assert.equal(formatChange(99.99781), '>99.99%')
+  assert.equal(formatChange(-0.0001), '<0.01%')
+  assert.equal(formatChange(-125), '125.00%')
+  assert.equal(formatChange(0), '0.00%')
 })
