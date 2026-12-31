@@ -9,11 +9,12 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <iterator>
 #include <string_view>
 
 namespace desktop {
 namespace {
-enum Action { compress, separate, extract };
+enum Action { compress, separate, extract, integrity };
 constexpr std::array presets{L"fast", L"balanced", L"maximum", L"ultra", L"automatic"};
 constexpr size_t max_inputs = 256;
 
@@ -138,12 +139,16 @@ struct App {
     }
 
     void ready() {
-        bool opening = selected(MODE) == extract;
-        bool idle = !job.process;
-        for (int id : {MODE, ADD_FILES, BROWSE, OUTPUT_NAME, ABOUT_BUTTON, EXPLORER_BUTTON}) enable(id, idle);
-        for (int id : {PRESET, ADD_FOLDER}) enable(id, idle && !opening);
+        const auto action = selected(MODE);
+        const bool checking = action == integrity;
+        const bool idle = !job.process;
+        for (int id : {MODE, ADD_FILES, ABOUT_BUTTON, EXPLORER_BUTTON}) enable(id, idle);
+        for (int id : {DESTINATION_LABEL, DESTINATION, BROWSE, OUTPUT_LABEL, OUTPUT_NAME})
+            enable(id, idle && !checking);
+        for (int id : {PRESET_LABEL, PRESET, ADD_FOLDER})
+            enable(id, idle && (action == compress || action == separate));
         for (int id : {REMOVE_ITEM, CLEAR_ITEMS}) enable(id, idle && !files.empty());
-        enable(IDOK, idle && !files.empty() && !folder.empty());
+        enable(IDOK, idle && !files.empty() && (checking || !folder.empty()));
         DragAcceptFiles(window, idle);
     }
 
@@ -157,9 +162,14 @@ struct App {
         SendDlgItemMessageW(window, FILES, LB_SETHORIZONTALEXTENT, width, 0);
         if (!files.empty()) SendDlgItemMessageW(window, FILES, LB_SETCURSEL, files.size() - 1, 0);
         text(COUNT_TEXT, std::to_wstring(files.size()) + (files.size() == 1 ? L" item" : L" items"));
-        text(DESTINATION, folder.native());
+        const auto action = selected(MODE);
+        const bool archives = action == extract || action == integrity;
+        text(INPUT_LABEL, archives ? L"Drop .harsh archives here" : L"Drop files or folders here");
+        text(DESTINATION, action == integrity ? L"No output files" : folder.native());
         ready();
-        text(STATUS_TEXT, files.empty() ? L"Add files or drop them into this window." :
+        text(STATUS_TEXT, files.empty() ? (archives ? L"Add one or more .harsh archives." :
+             L"Add files or drop them into this window.") :
+             action == integrity ? L"Read all selected archives and check their checksums without extracting." :
              folder.empty() ? L"Browse for a destination folder." :
              L"Choose a new name. Existing files and folders are kept intact.");
     }
@@ -167,9 +177,9 @@ struct App {
     void mode(int action) {
         select(MODE, action);
         text(OUTPUT_LABEL, action == compress ? L"New archive &name" : L"New folder &name");
-        text(OUTPUT_NAME, action == compress ? L"archive.harsh" :
+        text(OUTPUT_NAME, action == integrity ? L"" : action == compress ? L"archive.harsh" :
              action == separate ? L"archives" : L"restored");
-        text(IDOK, action == extract ? L"Extract" : L"Compress");
+        text(IDOK, action == integrity ? L"Check integrity" : action == extract ? L"Extract" : L"Compress");
         refresh();
     }
 
@@ -180,9 +190,8 @@ struct App {
         refresh();
     }
 
-    void start() {
-        check(!files.empty() && !folder.empty(), L"Choose inputs and a destination first.");
-        const auto action = selected(MODE);
+    fs::path destination(int action) {
+        check(!folder.empty(), L"Choose a destination first.");
         wchar_t name[257]{};
         GetDlgItemTextW(window, OUTPUT_NAME, name, 257);
         wstring leaf(name);
@@ -195,11 +204,21 @@ struct App {
         const auto out = folder / leaf;
         check(GetFileAttributesW(out.c_str()) == INVALID_FILE_ATTRIBUTES &&
               GetLastError() == ERROR_FILE_NOT_FOUND, L"Choose a new, unused name in a writable folder.");
+        return out;
+    }
+
+    void start() {
+        check(!files.empty(), L"Choose one or more inputs first.");
+        const auto action = selected(MODE);
         Files args;
-        if (action == extract) {
+        if (action == integrity) {
+            args = {L"test"};
+        } else if (action == extract) {
+            const auto out = destination(action);
             if (files.size() == 1) args = {L"extract", files.front(), out};
             else args = {L"batch-extract", out};
         } else {
+            const auto out = destination(action);
             auto effort = selected(PRESET);
             if (effort == 3 && MessageBoxW(window, L"Ultra uses more time and memory. Continue?",
                                            L"TinyTitan", MB_YESNO | MB_DEFBUTTON2) != IDYES) return;
@@ -211,7 +230,8 @@ struct App {
         try { job.start(args); }
         catch (...) { KillTimer(window, 1); throw; }
         ready();
-        text(STATUS_TEXT, action == extract ? L"Extracting and checking integrity..." :
+        text(STATUS_TEXT, action == integrity ? L"Checking archive integrity..." :
+             action == extract ? L"Extracting and checking integrity..." :
              L"Compressing and verifying against the originals...");
     }
 
@@ -235,28 +255,55 @@ struct App {
         start();
     }
 
-    void poll() {
-        if (!job.process || !job.finished()) return;
-        KillTimer(window, 1);
-        const bool ok = job.success();
-        ready();
-        if (!smoke) {
-            text(STATUS_TEXT, !job.report.empty() ? job.report : ok ? L"Complete." :
-                 L"Job failed. Check your installation, inputs and available space.");
-        } else if (!ok) {
-            DestroyWindow(window);
-        } else if (selected(MODE) == compress) {
+    void next_smoke_step(bool ok) {
+        const auto action = selected(MODE);
+        if (action == compress) {
+            check(ok, L"Compression failed");
             files = {scratch / L"archive.harsh"};
+            folder.clear();
+            mode(integrity);
+            check(IsWindowEnabled(GetDlgItem(window, IDOK)) && !IsWindowEnabled(GetDlgItem(window, BROWSE)) &&
+                  !IsWindowEnabled(GetDlgItem(window, OUTPUT_NAME)) && !IsWindowEnabled(GetDlgItem(window, PRESET)),
+                  L"Read-only controls");
+        } else if (action == integrity && files.size() == 1) {
+            check(ok && job.report.find(L"Archive checksums passed") != wstring::npos, L"Integrity check failed");
+            const auto damaged = scratch / L"damaged.harsh";
+            fs::copy_file(files.front(), damaged);
+            // The last byte of "abc" precedes the 4-byte file CRC and 17-byte footer.
+            std::fstream copy(damaged, std::ios::in | std::ios::out | std::ios::binary);
+            copy.seekp(-22, std::ios::end);
+            copy.put('X');
+            copy.close();
+            check(bool(copy), L"Cannot prepare damaged archive");
+            add({damaged});
+        } else if (action == integrity) {
+            check(!ok && job.report.find(L"Block checksum mismatch") != wstring::npos, L"Missed damaged input");
+            check(std::distance(fs::directory_iterator(scratch), fs::directory_iterator{}) == 3,
+                  L"Unexpected output from read-only check");
+            files.resize(1);
+            folder = scratch;
             mode(extract);
-            start();
         } else {
+            check(ok && action == extract, L"Extraction failed");
             std::ifstream stream(scratch / L"restored" / L"test & \u03a9.bin", std::ios::binary);
             char data[4]{};
             stream.read(data, 4);
             check(stream.eof() && stream.gcount() == 3 && std::string(data, 3) == "abc", L"Mismatch");
             smoke = false;
             DestroyWindow(window);
+            return;
         }
+        start();
+    }
+
+    void poll() {
+        if (!job.process || !job.finished()) return;
+        KillTimer(window, 1);
+        const bool ok = job.success();
+        ready();
+        if (smoke) next_smoke_step(ok);
+        else text(STATUS_TEXT, !job.report.empty() ? job.report : ok ? L"Complete." :
+                  L"Job failed. Check your installation, inputs and available space.");
     }
 
     void init(HWND dialog) {
@@ -267,7 +314,7 @@ struct App {
         font.lfWeight = FW_BOLD;
         title = CreateFontIndirectW(&font);
         SendDlgItemMessageW(window, TITLE, WM_SETFONT, reinterpret_cast<WPARAM>(title), TRUE);
-        for (auto value : {L"Compress together", L"One archive per item", L"Extract archives"})
+        for (auto value : {L"Compress together", L"One archive per item", L"Extract archives", L"Check integrity"})
             SendDlgItemMessageW(window, MODE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(value));
         for (auto value : {L"Fast", L"Balanced", L"Maximum", L"Ultra", L"Automatic"})
             SendDlgItemMessageW(window, PRESET, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(value));
@@ -365,6 +412,9 @@ int run(HINSTANCE instance, int show) {
         int first = 1;
         if (argc > 1 && wstring(argv[1]) == L"--extract") {
             app.initial = extract;
+            ++first;
+        } else if (argc > 1 && wstring(argv[1]) == L"--check") {
+            app.initial = integrity;
             ++first;
         } else if (argc > 1 && wstring(argv[1]) == L"--compress") ++first;
         for (int i = first; i < argc; ++i) app.files.push_back(fs::absolute(argv[i]));

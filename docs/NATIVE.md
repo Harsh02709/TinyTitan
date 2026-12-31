@@ -91,7 +91,9 @@ build the same bytes using Python's binary packing and CRC32 functions.
   extra metadata. Keep the source tree unchanged during the operation.
 - `list archive` validates structure, paths and metadata and prints each
   entry's type, byte length and name. It skips payloads.
-- `test archive...` decodes every block and checks both block and file CRC32.
+- `test archive...` decodes every block and checks both block and file CRC32
+  without writing output. The first failure stops the batch. The Windows
+  desktop app runs this command for [Check integrity](WINDOWS.md#get-started).
   A checksum can detect damage. Anyone able to edit the archive can also
   recalculate checksums.
 - `extract archive new-directory` checks metadata first, then writes a
@@ -158,4 +160,4 @@ A no-replace rename publishes completed output. Existing destinations and
 filesystems without this rename capability cause a failure. Errors return
 a nonzero exit code. An abrupt termination can leave a hidden
 `.tinytitan-*` staging directory. Check for incomplete data before deleting
-it. Linux is the tested platform.
+it. The CLI test suite runs on Linux and Windows x64.

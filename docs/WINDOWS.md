@@ -1,6 +1,6 @@
 # TinyTitan for Windows
 
-The desktop app and its command-line companion create and extract local
+The desktop app and its command-line companion create, check and extract local
 `.harsh` v1 archives. Use the website for ZIP and versioned backups.
 
 ## Get started
@@ -13,23 +13,30 @@ ICU license together. The package is unsigned and requires the 64-bit
 Visual C++ runtime.
 
 1. Open `TinyTitanDesktop.exe`. Pick **Compress together**, **One archive
-   per item** or **Extract archives**.
+   per item**, **Extract archives** or **Check integrity**.
 2. Drag files or folders from Explorer into the window. You can also use
-   **Add files** and **Add folder**. For extraction, add archive files only.
-3. For compression, choose a preset. Balanced is the default. Ultra compares
+   **Add files** and **Add folder**. For extraction or integrity checks,
+   add archive files only.
+3. For **Check integrity**, click **Check integrity** and wait for the
+   result. No preset or destination is needed. The tool decodes every
+   block and checks its CRC and the file CRC without writing output. A
+   damaged archive stops the check. Try individual archives to isolate a
+   problem. Checksums detect accidental damage and cannot prove authenticity.
+4. For compression, choose a preset. Balanced is the default. Ultra compares
    several encodings and can take longer.
-4. Use **Browse** to choose a destination. Enter a new, unused name.
+5. For compression or extraction, use **Browse** to choose a destination.
+   Enter a new, unused name.
    **Compress together** adds `.harsh` if needed. The other two actions
    create a new folder. Extracting multiple archives creates a separate
    subfolder for each.
-5. Choose **Compress** or **Extract** and wait for the result message.
+6. Choose **Compress** or **Extract** and wait for the result message.
    The window stays responsive while the companion tool runs. You must
    let the job finish before closing the window.
 
 To open the app with files already selected, pass their paths on the
 command line. If all paths end in `.harsh`, extraction is preselected.
-Use `--compress` or `--extract` before the paths to specify the action.
-Opening files this way still requires a destination and a button press.
+Use `--compress`, `--extract` or `--check` before the paths to specify the
+action. Opening files this way still requires a button press.
 
 ## Optional File Explorer actions
 
@@ -72,13 +79,15 @@ The Windows CMake build places the app alongside the CLI. Run the desktop
 check separately with
 
 ```powershell
-ctest --test-dir build -C Release -R windows_desktop --output-on-failure
+ctest --test-dir build -C Release -R 'windows_desktop|explorer_registration' --output-on-failure
 ```
 
-The check starts a hidden dialog with `--smoke-test`, tests output names,
-writes a small synthetic file with a Unicode name in a fresh temporary
-folder, runs compression and extraction through the app's process and timer
-code, and compares the restored bytes. It cleans up its own test folder.
+The desktop check starts a hidden dialog with `--smoke-test`, tests output
+names and compresses a small synthetic file with a Unicode name. It checks
+the archive without a destination, adds a damaged copy to the selection and
+requires a checksum failure. It then extracts the intact copy, compares the
+restored bytes and cleans up its own test folder. The registration check
+tests conflicting paths and malformed values in a temporary registry key.
 For a manual check, drag in a folder with an empty subfolder, try the native
 pickers and verify the restored tree. Repeat with an existing output name
 and confirm the app leaves it unchanged.
