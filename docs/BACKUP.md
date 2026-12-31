@@ -8,11 +8,35 @@ An update creates a fresh download and never writes to the source. Keep the
 earlier file until you have tested the new copy. Leaving the screen clears
 any unsaved work.
 
-Choose a version and **Restore as ZIP**. The worker checks file CRCs,
-builds a ZIP, reopens it and compares every restored byte before offering
-the download. Open the ZIP with a standard extractor or use Extract here.
-An imported backup can be checked for damage. It does not prove who wrote
-the data. A damaged shared chunk can affect multiple versions.
+## Inspect and restore
+
+**Open backup** checks the index and file checksums for every version.
+You can also open the file in Extract and choose **Open in Versioned Backup**.
+The app checks the contents even if the filename extension has changed.
+These checks detect damage but cannot prove who wrote the data. Damage
+to a shared chunk can affect multiple versions.
+
+1. Choose **Version to restore**. Each version starts with all its paths
+   selected. For versions after the first, filter by what changed since the
+   preceding version. Changes compare the type and contents at each path.
+   A rename appears as one removal and one addition. To restore a removed
+   path, switch to the preceding version.
+2. Search for a path or use the checkboxes. A search keeps earlier selections
+   across pages, including hidden items. **Only matches** replaces the
+   selection with all matching paths. Check the selected count and bytes.
+   Selecting a folder preserves that entry alone. Select its files too, or
+   search for the folder name followed by a slash and choose **Only matches**.
+   Restoring a nested file creates its parent folders.
+3. Choose **Restore as ZIP** to download the selected paths. The worker checks
+   the selected files, builds the ZIP, reopens it and compares every restored
+   byte. Open it with a standard extractor or use Extract here.
+4. Where available, **Restore to folder** checks the selected files before
+   writing to a new subfolder. It reads each saved file back and compares
+   its bytes. If access is denied, the selection remains available for ZIP
+   download. After cancellation or a write error, check the destination for
+   incomplete output and keep any pre-existing files.
+
+Expand **Storage** to compare sharing, compression and separate archives.
 
 Relative paths, explicit directories and file contents survive. The basic
 folder input can omit empty directories. Drop a directory to include them.
@@ -74,7 +98,7 @@ records and excessive logical sizes before reconstructing files. A number
 can only reference a raw chunk. No version depends on another version or
 on any external file. Concatenate the selected pieces in order and verify
 the length and CRC. The reader decodes only the chunks needed for the
-chosen version during restore.
+selected paths during restore.
 
 ## Example
 

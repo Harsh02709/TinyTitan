@@ -212,19 +212,65 @@ async function materialize(chunks: Entry[], versions: Item[][], progress: Progre
   return restored
 }
 
-export async function restoreVersion(archive: Blob, version: number, progress: Progress = noop) {
+export async function restoreVersion(archive: Blob, version: number, progress: Progress = noop, paths?: string[]) {
   const { chunks, versions } = await index(archive)
   requireValid(Number.isInteger(version) && version >= 0 && version < versions.length)
-  const [files] = await materialize(chunks, [versions[version]], progress)
+  let entries = versions[version]
+  // Filter the validated manifest in storage order. A directory is an explicit
+  // item, so choosing it never adds unselected descendants to the output.
+  if (paths !== undefined) {
+    if (!Array.isArray(paths) || !paths.length || paths.length > entries.length)
+      throw Error('Select one or more items from this version.')
+    const selected = new Set(paths)
+    entries = entries.filter(item => selected.has(item.path))
+    if (entries.length !== paths.length) throw Error('Invalid selection. Choose items from this version again.')
+  }
+  const [files] = await materialize(chunks, [entries], progress)
   return files
+}
+
+type VersionEntry = Pick<Item, 'path' | 'dir' | 'size'> & { change: 'added' | 'changed' | 'unchanged' }
+type CheckedItem = { item: Item; blob: Blob }
+
+async function sameItem(previous: CheckedItem, current: CheckedItem) {
+  const a = previous.item, b = current.item
+  if (a.dir !== b.dir || a.size !== b.size || a.crc !== b.crc) return false
+  // Both items have passed checksum verification. An identical chunk number
+  // references the same bytes. A writer can also store equal bytes twice.
+  for (const [i, id] of a.parts.entries()) {
+    if (id === b.parts[i]) continue
+    const start = i * chunkSize, end = start + chunkSize
+    if (!equal(await contents(previous.blob.slice(start, end)), await contents(current.blob.slice(start, end)))) return false
+  }
+  return true
+}
+
+async function describeVersions(snapshots: Item[][], files: Source[][]) {
+  const versions = []
+  let previous = new Map<string, CheckedItem>()
+  for (const [v, items] of snapshots.entries()) {
+    const current = new Map<string, CheckedItem>()
+    const entries: VersionEntry[] = []
+    for (const [i, item] of items.entries()) {
+      const { path, dir, size } = item
+      const old = previous.get(path)
+      const next = { item, blob: files[v][i].blob }
+      current.set(path, next)
+      const change = !old ? 'added' : await sameItem(old, next) ? 'unchanged' : 'changed'
+      entries.push({ path, dir, size, change })
+    }
+    const removed = [...previous.keys()].filter(path => !current.has(path)).sort()
+    entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+    versions.push({ size: sum(items), count: items.length, entries, removed })
+    previous = current
+  }
+  return versions
 }
 
 async function summarize(archive: Blob, parsed: Index, files: Source[][], progress: Progress) {
   const logical = sum(parsed.versions.flat())
   const payload = sum(parsed.chunks)
-  const versions = parsed.versions.map(entries => ({
-    size: sum(entries), count: entries.length, firstPath: entries[0].path
-  }))
+  const versions = await describeVersions(parsed.versions, files)
   // Measure independent archives of exactly the same trees and payloads.
   let baseline = 0, done = 0
   const stage = 'Measuring separate archives'

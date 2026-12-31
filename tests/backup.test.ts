@@ -13,8 +13,8 @@ globalThis.fetch = async url => {
 after(() => { globalThis.fetch = original })
 
 const source = (path: string, bytes: string | Uint8Array, dir = false) => ({ path, blob: new Blob([bytes]), dir })
-async function checkVersion(archive: Blob, n: number, files: Source[]) {
-  const restored = await restoreVersion(archive, n)
+async function checkVersion(archive: Blob, n: number, files: Source[], paths?: string[]) {
+  const restored = await restoreVersion(archive, n, undefined, paths)
   assert.equal(restored.length, files.length)
   for (const [i, { path, dir, blob }] of restored.entries()) {
     const expected = files[i]
@@ -33,6 +33,18 @@ test('edited, renamed, deleted and duplicated files restore independently, inclu
   assert.equal(sample.payload, 4 * 65536 + 2 * 7 + 9)
   const inspected = await inspectBackup(sample.archive)
   assert.deepEqual(inspected.versions, sample.versions)
+  const [first, second, third] = inspected.versions
+  assert.ok(first.entries.every(e => e.change === 'added'))
+  assert.deepEqual(first.removed, [])
+  assert.deepEqual(second.removed, ['game/draft.txt', 'game/track.bin'])
+  assert.deepEqual(second.entries, [
+    { path:'game/renamed.bin', size:3 * 65536, dir:false, change:'added' },
+    { path:'game/rules.txt', size:7, dir:false, change:'changed' },
+  ])
+  assert.deepEqual(third.removed, [])
+  assert.deepEqual(third.entries.map(e => [e.path, e.change]), [
+    ['game/copy.bin', 'added'], ['game/renamed.bin', 'changed'], ['game/rules.txt', 'unchanged'],
+  ])
   let measured = 0
   for (const [i, files] of versions.entries()) {
     await checkVersion(sample.archive, i, files)
@@ -58,6 +70,9 @@ test('a CRC-32 collision cannot silently merge distinct chunks', async () => {
   assert.equal(backup.payload, 16)
   assert.equal(backup.logical, 24)
   await checkVersion(backup.archive, 0, files)
+  const prefix = Buffer.alloc(65536, 42)
+  const edited = await createBackup([a, b].map(tail => [source('level', Buffer.concat([prefix, tail]))]))
+  assert.equal(edited.versions[1].entries[0].change, 'changed')
 })
 
 async function container(manifest: string, chunks: Source[] = []) {
@@ -66,6 +81,48 @@ async function container(manifest: string, chunks: Source[] = []) {
     async data => { output.push(data) }, () => {})
   return new Blob(output)
 }
+
+test('compare bytes when an imported archive stores the same content in different chunks', async () => {
+  const archive = await container('TTBACKUP\t1\nV\nF\tf\t1\t3904355907\t0\nV\nF\tf\t1\t3904355907\t1\n',
+    [source('chunks/0', 'a'), source('chunks/1', 'a')])
+  const { versions } = await inspectBackup(archive)
+  assert.equal(versions[1].entries[0].change, 'unchanged')
+})
+
+test('selection is exact, unique and scoped to one snapshot, including empty directories', async () => {
+  const folder = source('खेल', '', true)
+  const child = source('खेल/🎲.log', 'dice')
+  const empty = source('empty', '')
+  const other = source('other', 'different')
+  const { archive, versions } = await createBackup([
+    [source('empty', '', true), source('old', 'previous'), folder],
+    [folder, other, child, empty],
+  ])
+  assert.deepEqual(versions[1].removed, ['old'])
+  assert.deepEqual(versions[1].entries.map(e => [e.path, e.change]), [
+    ['empty', 'changed'], ['other', 'added'], ['खेल', 'unchanged'], ['खेल/🎲.log', 'added'],
+  ])
+  await checkVersion(archive, 1, [folder], [folder.path])
+  await checkVersion(archive, 1, [child, empty], [empty.path, child.path])
+  for (const invalid of [[], ['old'], ['खेल/'], ['EMPTY'], ['other','other'], ['../bad'], ['other','missing']])
+    await assert.rejects(restoreVersion(archive, 1, undefined, invalid), /select/i)
+  await assert.rejects(restoreVersion(archive, 0, undefined, [child.path]), /selection/)
+})
+
+test('selective recovery reads and verifies just the requested payloads', async () => {
+  const manifest = 'TTBACKUP\t1\nV\nF\tgood\t1\t3904355907\t0\nF\tbad\t1\t1908338681\t1\n'
+  const archive = await container(manifest, [source('chunks/0', 'a'), source('chunks/1', 'b')])
+  await inspectBackup(archive)
+  const raw = new Uint8Array(await archive.arrayBuffer())
+  raw[raw.length - 22] ^= 1
+  const damaged = new Blob([raw])
+  await assert.rejects(restoreVersion(damaged, 0), /CRC/)
+  await assert.rejects(restoreVersion(damaged, 0, undefined, ['bad']), /CRC/)
+  await checkVersion(damaged, 0, [source('good', 'a')], ['good'])
+  const wrongChecksum = await container(manifest.replace('1908338681', '0'),
+    [source('chunks/0', 'a'), source('chunks/1', 'b')])
+  await assert.rejects(restoreVersion(wrongChecksum, 0, undefined, ['bad']), /CRC/)
+})
 
 test('enforce backup structure, names, checksums and decoded budgets inside valid containers', async () => {
   const header = 'TTBACKUP\t1\nV\n'

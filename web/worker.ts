@@ -2,33 +2,10 @@
 import { onBackup, type BackupJob } from './backup-worker'
 import { onBenchmark, type BenchmarkJob } from './benchmark-worker'
 import { checkName, crc32, type Source } from './common'
-import { newTree, toFile, type Destination } from './disk'
+import { newTree, toFile } from './disk'
 import { limit, type Job, type Reply } from './jobs'
-import { buffer, compareSource, index, meter, roundTrip, send } from './roundtrip'
-
-async function* slices(blob: Blob) {
-  const block = 1 << 20
-  for (let pos = 0; pos < blob.size; pos += block) {
-    const piece = new Uint8Array(await blob.slice(pos, pos + block).arrayBuffer())
-    if (piece.length !== Math.min(block, blob.size - pos)) throw Error('Could not read the entire file.')
-    yield piece
-  }
-}
-
-async function saveArchive(disk: Destination & { name: string }, archive: Blob) {
-  checkName(disk.name)
-  const progress = meter('Saving archive', archive.size)
-  const tree = await newTree(disk)
-  const saved = await toFile(await tree.file(disk.name), async write => {
-    for await (const bytes of slices(archive)) {
-      await write(bytes)
-      progress(bytes.length)
-    }
-  })
-  const verify = meter('Checking saved archive', archive.size)
-  if (saved.size !== archive.size) throw Error('Incomplete output.')
-  await compareSource(archive, slices(saved), verify)
-}
+import { buffer, index, meter, roundTrip, send } from './roundtrip'
+import { saveFiles, slices } from './save'
 
 async function run(job: Job): Promise<Reply> {
   const start = performance.now()
@@ -37,7 +14,8 @@ async function run(job: Job): Promise<Reply> {
     limit(files.reduce((n, f) => n + f.blob.size, 0), !!disk)
     const packed = await roundTrip(files, preset, format, disk?.temp, job.blockSize)
     if (!disk) return { kind:'packed', ...packed }
-    await saveArchive(disk, packed.archive)
+    checkName(disk.name)
+    await saveFiles(disk, [{path:disk.name, dir:false, blob:packed.archive}])
     packed.stats.total = performance.now() - start
     return { kind:'saved', folder:disk.folder, stats:packed.stats }
   }

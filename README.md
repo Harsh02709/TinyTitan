@@ -10,8 +10,9 @@ without writing output. No service receives the input.
 
 [Versioned Backup](docs/BACKUP.md) keeps snapshots together in one
 `.ttbackup` file. Unchanged chunks share space after a full byte comparison.
-Restore individual versions as verified ZIPs. Try **Three game builds** to
-see a rename, deletion and one-byte edit. The current limits are 32 versions,
+Search each version, see what changed and restore selected items as a
+verified ZIP or to a fresh folder on supported browsers. Try **Three game
+builds** to see a rename, deletion and one-byte edit. The limits are 32 versions,
 4,096 total entries and 64 MiB of input across all versions.
 
 ## Compare and work offline
@@ -30,7 +31,8 @@ address to use the app. See [offline storage and updates](docs/OFFLINE.md).
 
 Drag files or folders into [TinyTitan for Windows](docs/WINDOWS.md), choose
 one archive or a batch, then select an unused destination. The desktop
-application uses the same local `.harsh` tool as the CLI. Keep the packaged
+application uses the same local `.harsh` tool as the CLI. **Check integrity**
+verifies one or several archives without extracting files. Keep the packaged
 executables and ICU libraries together. Use the website for ZIP.
 
 ## Develop and test

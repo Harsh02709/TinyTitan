@@ -50,6 +50,7 @@ independent items. Selecting a file also creates any implied parents.
 The browser does not provide atomic creation of an entire folder tree.
 TinyTitan checks each destination before creating it and never intentionally
 reuses an existing folder or file. Use a trusted destination and avoid editing
-it concurrently. If cancelled or interrupted, discard the new subfolder.
-TinyTitan leaves it for inspection to avoid deleting files another program
-might have added. Keep originals until verification succeeds.
+it concurrently. After an interruption, check for incomplete output. Keep
+any pre-existing files. TinyTitan leaves the destination for inspection to
+avoid deleting files another program might have added. Keep originals until
+verification succeeds.

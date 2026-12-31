@@ -1,6 +1,6 @@
 // Made By Harsh Khatri (Harsh02709)
 import { checkName, validatePaths, type Source, type Preset } from './common'
-import { canStage, cleanTemporary, temporary } from './disk'
+import { canStage, cleanTemporary, pendingWarning, temporary } from './disk'
 import { startOffline, offlineHelp, resetLocal } from './offline'
 import { mountBackup } from './backup'
 import { formatChange } from './benchmark-model'
@@ -27,6 +27,7 @@ let tool = new AbortController()
 let route: Route = 'compress'
 let files: Source[] = []
 let archive: File | undefined
+let openBackup = false
 let items: Info[] = []
 let chosen = new Set<string>()
 let filter = ''
@@ -53,7 +54,7 @@ function stop() {
   const temp = staging
   staging = undefined
   void temp?.remove().catch(() => {})
-  const warning = pendingFolder ? ' The new folder ' + pendingFolder + ' may be incomplete. Discard it if present.' : ''
+  const warning = pendingWarning(pendingFolder)
   pendingFolder = ''
   return warning
 }
@@ -173,7 +174,7 @@ function hint() {
 function inspect(message = '') {
   show(`<section class="inspect"><div class="row"><strong><bdi>${escape(archive!.name)}</bdi> · ${format === 'zip' ? 'ZIP' : '.harsh'}</strong>${again}</div>
     ${format === 'harsh' && items[0]?.path === 'backup.txt'
-      ? '<p>Looking for snapshots? Open the file in <a href="#backup">Versioned Backup</a> to restore a version.</p>' : ''}
+      ? '<button class="link" id="view-versions">Open in Versioned Backup</button>' : ''}
     ${items.length > 1 ? `<input type="search" id="filter" placeholder="Find files or folders" aria-label="Filter archive paths" value="${escape(filter)}" maxlength="1024">` : ''}
     <div class="row"><span id="count" role="status"></span><div class="actions">
       <button class="link" id="toggle"></button>
@@ -351,20 +352,20 @@ async function chooseDirectory(action: 'input' | 'pack' | 'unpack') {
   }
 }
 
-function render() {
+function render(opened?: Blob) {
   revoke()
   restored = undefined
   packed = undefined
   if (route === 'compress') return files.length ? selection() : choose()
   if (route === 'extract') return items.length ? inspect() : choose()
   if (route === 'benchmark') return mountBenchmark(screen, tool.signal)
-  if (route === 'backup') return mountBackup(screen, tool.signal)
+  if (route === 'backup') return mountBackup(screen, tool.signal, picker, opened)
   show(route === 'help' ? `<section>
     <h2>How do I share an archive?</h2><p>Use ZIP for built-in desktop and phone extractors. Choose Store to skip compression. Fast, Balanced and Maximum vary the search effort. Ultra compares multiple streams. Automatic samples the file.</p>
     <h2>What opens .harsh?</h2><p>Choose Extract here or use the TinyTitan native CLI. This format uses independent blocks with run-length or LZ77 compression, optionally with Huffman codes. Standard ZIP tools cannot open it.</p>
     <h2>Do files get uploaded?</h2><p>No. Your browser downloads the tools and processes your data locally. Use a current browser with DEFLATE support. Downloads are limited to 256 MiB. Drop a folder to include empty subfolders. Basic folder inputs can omit them.</p>
     <h2>How do I keep folders?</h2><p>Use Restore to folder in supported desktop browsers, or Save tree as ZIP. Folder jobs accept up to 4 GiB of input or restored data. ZIP32 has a separate limit below 4 GiB for the complete archive. Allow space for a temporary archive and the saved copy. Check a destination for incomplete output after an interruption.</p>
-    <h2>Can I keep multiple versions?</h2><p>Open <a href="#backup">Versioned Backup</a> to save several snapshots in one .ttbackup file. Add a complete folder each time. Matching chunks share space. Keep your previous copy until you restore and check the new one.</p>
+    <h2>Can I keep multiple versions?</h2><p>Open <a href="#backup">Versioned Backup</a> to save several snapshots in one .ttbackup file. Add a complete folder each time. Matching chunks share space. Select a version to see what changed, then restore only the paths you need. Keep the previous copy until you check the new one.</p>
     <h2>Why did it grow?</h2><p>Photos, video and other compressed files often have little repetition left. Every archive also needs names and headers.</p>
     <h2>How do I check a backup?</h2><p>Open an archive in Extract and choose Check integrity to read selected files and validate their checksums without writing to disk. To check against your originals, restore the backup and compare every byte. Keep a separate copy.</p>
     <h2>Can I recover damaged files?</h2><p>Try the original copy. Encrypted, ZIP64 and damaged archives are unsupported. CRC-32 detects accidental damage, not tampering.</p>
@@ -460,6 +461,7 @@ screen.onclick = e => {
         else run({ kind:'unpack', archive:archive!, selected, zip:b.id === 'restore-zip', checkOnly:b.id === 'check' })
       }
         break
+      case 'view-versions': openBackup = true; location.hash = 'backup'; break
       case 'open': inspectPacked = true; location.hash = 'extract'; break
     }
   } catch (e) { fail(e) }
@@ -489,19 +491,23 @@ function navigate() {
     else a.removeAttribute('aria-current')
   })
   const file = route === 'extract' && inspectPacked ? packed : undefined
-  inspectPacked = false
+  const opening = route === 'backup' && openBackup ? archive : undefined
+  inspectPacked = openBackup = false
   const interrupted = clear()
-  render()
+  render(opening)
   if (interrupted) fail('Cancelled.' + interrupted)
   if (file) add([{path:file.name,dir:false,blob:file}])
   window.scrollTo(0,0)
 }
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', e => {
+  // The backup screen cancels its own job and retains the last verified
+  // version and selection when the browser caches this page for Back.
+  if (e.persisted && route === 'backup') return
   tool.abort()
   if (worker || scan) cancel('Cancelled. Originals are unchanged.')
 })
 window.addEventListener('pageshow', e => {
-  if (e.persisted && (route === 'benchmark' || route === 'backup')) navigate()
+  if (e.persisted && route === 'benchmark') navigate()
 })
 window.onhashchange = navigate
 navigate()

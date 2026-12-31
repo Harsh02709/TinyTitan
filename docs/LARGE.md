@@ -31,6 +31,22 @@ result. Keep a copy from `test-results/` before running Playwright again if
 you want to compare runs. Performance depends on the browser, system and
 other activity during the run.
 
+### One measured run
+
+On Linux with Chromium 156, revision `c747ed2`, one worker and disk storage,
+generating the 1 GB input took 35.35 s. The generator used version 1 and
+seed `0x54495441`. The app ran ZIP first. Both restores matched every byte.
+
+| Balanced format | Archive bytes | Compress | Extract with CRC | Compare bytes | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ZIP (DEFLATE 6) | 192,817,953 | 78.71 s | 8.51 s | 5.97 s | 93.18 s |
+| .harsh (LZ77 + Huffman) | 202,884,177 | 43.33 s | 18.59 s | 7.58 s | 69.50 s |
+
+Totals exclude generation and use unrounded times. ZIP produced the smaller
+archive and extracted faster. The .harsh compression step and full round trip
+took less time. This was a single round on a shared machine. File contents,
+run order and machine load can change the result.
+
 ## Folder restoration
 
 The other two tests exercise **Compress to folder** and **Restore to folder**

@@ -57,6 +57,11 @@ export async function toFile(handle: FileSystemFileHandle, produce: (write: (byt
 
 export type Destination = { parent: FileSystemDirectoryHandle; folder: string }
 
+// The worker may have stopped before it could check for a name collision.
+export function pendingWarning(folder: string) {
+  return folder ? ' Check ' + folder + ' for incomplete output. Keep any pre-existing files.' : ''
+}
+
 async function absent(dir: FileSystemDirectoryHandle, name: string) {
   // A directory produces TypeMismatchError. Only a missing entry is safe.
   try { await dir.getFileHandle(name) }
