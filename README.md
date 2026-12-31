@@ -19,7 +19,9 @@ see a rename, deletion and one-byte edit. The current limits are 32 versions,
 Open [Benchmark](docs/BENCHMARK.md) in the app to measure ZIP and .harsh
 on identical bytes. Run one, three or five rounds on a local file or a
 repeatable sample, then export the measurements as JSON. Each round checks
-all restored bytes. The default is a 10 MB synthetic game log.
+all restored bytes. The default is a 10 MB synthetic game log. The separate
+[local command comparison](docs/COMPARISON.md) runs the CLI, Python ZIP
+and an installed copy of 7-Zip on the same generated inputs.
 
 Wait for **Ready offline** in Help before disconnecting. Reopen the same
 address to use the app. See [offline storage and updates](docs/OFFLINE.md).

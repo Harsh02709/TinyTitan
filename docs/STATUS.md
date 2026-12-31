@@ -5,4 +5,5 @@
 - Linux Chromium restored both 1 GB mixed-data trees using real browser storage with a substituted picker. See docs/LARGE.md. The Linux CLI restored 4 GiB + 1 byte from compressed and independent Store archives.
 - Windows x64 CI exercised the CLI and desktop round trip. Explorer actions require opt-in. Native dialogs, drag-and-drop and menu behavior still need hands-on Windows testing.
 - GitHub Pages remains disabled (HTTP 404). Select GitHub Actions as the Pages source and run the manual release on main as described in docs/OFFLINE.md.
-- Next, compare the CLI with independent tools on matching generated inputs.
+- The independent command benchmark in native/compare.py checks TinyTitan, Python ZIP and optional 7-Zip. See docs/COMPARISON.md for timings and limitations.
+- Next, make individual versions easier to inspect and restore in web/backup.ts.
