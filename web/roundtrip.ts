@@ -99,7 +99,7 @@ export function buffer() {
   }
 }
 
-export async function roundTrip(files: Source[], preset: Preset, format: Format, temp?: FileSystemFileHandle): Promise<{stats: Stats; archive: Blob}> {
+export async function roundTrip(files: Source[], preset: Preset, format: Format, temp?: FileSystemFileHandle, blockSize?: number): Promise<{stats: Stats; archive: Blob}> {
   const start = clock()
   const input = files.reduce((sum, f) => sum + f.blob.size, 0)
   limit(input, !!temp)
@@ -107,7 +107,7 @@ export async function roundTrip(files: Source[], preset: Preset, format: Format,
   async function encode(write: Sink) {
     const progress = meter('Compressing', input)
     const chosen = (method: string) => methods.add(method)
-    if (format === 'harsh') await writeHarsh(files, preset, write, progress, chosen)
+    if (format === 'harsh') await writeHarsh(files, preset, write, progress, chosen, blockSize)
     else await writeZip(files, preset, write, progress, chosen, (kind, total) =>
       meter(kind === 'ultra' ? 'Comparing ZIP levels for this file' : 'Computing Store CRC for this file', total))
     meter('Finalizing archive', 0)

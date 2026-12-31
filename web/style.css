@@ -128,3 +128,17 @@ li button.square,li input[type=checkbox] { flex:none }
 @media(max-width:720px) {
   .after-drop { flex-direction:column; margin-top:18px }
 }
+[hidden] { display:none !important }
+#advanced { margin:-10px 0 16px }
+#advanced summary { font-size:15px; font-weight:600; cursor:pointer; padding-block:11px; min-height:44px }
+#advanced label { max-width:260px; margin-top:6px }
+#filter { margin:16px 0 8px }
+#count { font-size:14px; color:var(--soft) }
+.inspect .row { gap:4px 16px }
+.inspect .row .actions { gap:12px; flex-wrap:wrap }
+#matches ul { margin-top:8px }
+#checked { margin-bottom:0; font-weight:600 }
+@media (max-width:540px) {
+  .inspect > .actions > button { width:100% }
+  .inspect .row .actions { justify-content:flex-start; gap:4px 12px }
+}

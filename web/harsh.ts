@@ -1,10 +1,10 @@
 import {
   crc32, validatePaths, type Entry, type Preset, type Progress, type Sink, type Source,
 } from './common'
+import { blockSizes, defaultBlock as BLOCK } from './jobs'
 
 const HEADER = Uint8Array.of(72, 65, 82, 83, 72, 26, 1, 0)
 const FOOTER = 17
-const BLOCK = 1 << 20
 const MAX_BYTES = 16 * 2 ** 30
 const MAX_BLOCKS = 1_000_000
 const MODE = ['Store', 'RLE', 'LZ77', 'LZ77 + Huffman']
@@ -73,7 +73,9 @@ function checkSize(total: number) {
 
 export async function writeHarsh(
   files: Source[], preset: Preset, sink: Sink, progress: Progress, chosen?: (method: string) => void,
+  blockSize = BLOCK,
 ) {
+  if (!blockSizes.includes(blockSize)) throw Error('Unsupported TinyTitan block size.')
   validatePaths(files)
   let total = 0
   for (const { dir, blob } of files) {
@@ -100,8 +102,8 @@ export async function writeHarsh(
     await put(new Uint8Array(entry.buffer))
 
     let crc = 0
-    for (let pos = 0; pos < blob.size; pos += BLOCK) {
-      const raw = await bytes(blob, pos, Math.min(BLOCK, blob.size - pos))
+    for (let pos = 0; pos < blob.size; pos += blockSize) {
+      const raw = await bytes(blob, pos, Math.min(blockSize, blob.size - pos))
       const packed = preset === 'store' ? store(raw) : run(await codec(), raw, { effort: EFFORT[preset] })
       chosen?.(MODE[packed[0]])
       const descriptor = new DataView(new ArrayBuffer(12))

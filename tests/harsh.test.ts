@@ -178,3 +178,25 @@ test('batch tiny independent blocks across index pages without losing boundaries
   body[body.length - 5] ^= 1
   await assert.rejects(unpack(Buffer.concat([body, footer])), /block CRC/)
 })
+
+test('advanced block sizes decode in the native reader and preserve the v1 default', async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'tinytitan-block-'))
+  t.after(() => rmSync(cwd, { recursive:true, force:true }))
+  const file = source('x', random)
+  for (const size of [65536, 262144, 1048576]) {
+    const parts: Uint8Array[] = []
+    await writeHarsh([file], 'balanced', async b => { parts.push(b) }, () => {}, undefined, size)
+    const archive = Buffer.concat(parts)
+    assert.equal(archive.readUInt32LE(20), size)
+    assert.deepEqual((await unpack(archive))[0].output, random)
+    if (size === 1048576) assert.deepEqual(archive, await pack([file]))
+    const output = String(size)
+    writeFileSync(join(cwd, 'blocks.harsh'), archive)
+    execFileSync(native, ['extract', 'blocks.harsh', output], { cwd })
+    assert.deepEqual(readFileSync(join(cwd, output, 'x')), random)
+  }
+  for (const bad of [0, 32768, 65537, 1 << 21, Infinity, NaN]) {
+    await assert.rejects(writeHarsh([file], 'store', async () => assert.fail('wrote an invalid archive'),
+      () => {}, undefined, bad), /block size/)
+  }
+})

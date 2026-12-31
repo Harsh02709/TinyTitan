@@ -39,7 +39,10 @@ block, read a 12-byte descriptor followed immediately by its encoded payload.
 [Block coding](CODEC.md) defines the tags, bit order, run lengths, match
 tokens, Huffman tables and termination rules. Every block starts with an empty
 history. The writer normally fills 1 MiB blocks and ends with the remainder.
-A reader must accept shorter blocks anywhere. The Store preset forces tag 0.
+In the browser, **Advanced settings** can also use 64 KiB or 256 KiB
+blocks. This changes the frequency of history resets and the number of
+block headers. The codec's fixed 8 MiB WebAssembly allocation stays the
+same. A reader must accept shorter blocks anywhere. The Store preset forces tag 0.
 Other presets use the shared encoder, which can also select tag 0. Preset
 choices require no decoder settings.
 

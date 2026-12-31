@@ -6,4 +6,5 @@
 - Source verification uses 1 MiB reads. Archive checks now cover Unicode case collisions, Unix ZIP link metadata and bounded output for tiny .harsh blocks. The .harsh v1 fixture remains compatible.
 - The CLI also handles batch-compress, batch-extract and multi-archive test with shared limits. Linux release and ASan/UBSan CTests passed. Windows Server 2022 x64 CI built and tested the CLI package. Linux restored 4 GiB + 1 byte from compressed and independently stored archives.
 - ZIP reports full-file selection and CRC passes. Browser tests wait for route changes before choosing files.
-- Next, expose an integrity check without writing extracted files in web/app.ts and web/worker.ts.
+- Extract searches paths and checks selected CRCs without output. Advanced .harsh block sizes interoperate with native v1. Linux Chromium checked 1 GB generated logs with both formats and restored both mixed-data trees. Reproduce with docs/LARGE.md.
+- Next, build and exercise the Windows desktop application in Windows CI.

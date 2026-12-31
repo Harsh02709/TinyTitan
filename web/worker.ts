@@ -35,7 +35,7 @@ async function run(job: Job): Promise<Reply> {
   if (job.kind === 'pack') {
     const { files, format, preset, disk } = job
     limit(files.reduce((n, f) => n + f.blob.size, 0), !!disk)
-    const packed = await roundTrip(files, preset, format, disk?.temp)
+    const packed = await roundTrip(files, preset, format, disk?.temp, job.blockSize)
     if (!disk) return { kind:'packed', ...packed }
     await saveArchive(disk, packed.archive)
     packed.stats.total = performance.now() - start
@@ -58,19 +58,21 @@ async function run(job: Job): Promise<Reply> {
     return e.size !== old.size || e.crc !== old.crc || e.dir !== old.dir
   })) throw Error('The archive changed. Select it again.')
   const size = chosen.reduce((sum, e) => sum + e.size, 0)
-  limit(size, !!job.disk)
-  const progress = meter('Extracting and checking CRC', size)
+  const checkOnly = !!job.checkOnly
+  limit(size, !!job.disk || checkOnly)
+  const progress = meter(checkOnly ? 'Checking integrity' : 'Extracting and checking CRC', size)
   const files: Source[] = []
   // Check every selected payload before creating anything at the destination.
   // For a disk restore, a second bounded pass avoids staging a whole tree.
   for (const entry of chosen) {
-    const out = job.disk ? null : buffer()
+    const out = job.disk || checkOnly ? null : buffer()
     for await (const chunk of entry.read()) {
       if (out) await out.write(chunk)
       progress(chunk.length)
     }
     if (out) files.push({ path:entry.path, dir:entry.dir, blob:out.finish() })
   }
+  if (checkOnly) return { kind:'checked', count:chosen.length, size }
   if (!job.disk) {
     const zip = job.zip ? (await roundTrip(files, 'store', 'zip')).archive : undefined
     return { kind:'restored', files:zip ? [] : files, zip }

@@ -9,8 +9,11 @@ async function download(page: Page) {
 }
 
 test('local ZIP creation, download and restore with a misleading extension', async ({ page }) => {
-  const requests: string[] = []
-  page.on('request', r => requests.push(r.url()))
+  const requests: URL[] = []
+  page.on('request', request => {
+    expect(request.method()).toBe('GET')
+    requests.push(new URL(request.url()))
+  })
   await page.goto('./')
   const payload = Buffer.from(Array.from({length: 555555}, (_, i) => i % 256))
   await page.locator('#files').setInputFiles({ name: 'खेल🎲.dat', mimeType: '', buffer: payload })
@@ -26,7 +29,16 @@ test('local ZIP creation, download and restore with a misleading extension', asy
   await page.locator('#unpack').click()
   await expect(page.locator('.verified')).toContainText('CRC-32 passed')
   expect((await download(page)).equals(payload)).toBe(true)
-  for (const url of requests) expect(url).toMatch(/^http:\/\/127\.0\.0\.1:4173\/TinyTitan\/(app.js|worker.js|icon.svg|box.svg|style.css|codec.wasm|sw.js|index.html|manifest.webmanifest|fflate.txt)?$/)
+  const base = new URL('./', page.url())
+  const assets = ['', 'app.js', 'worker.js', 'icon.svg', 'box.svg', 'style.css', 'codec.wasm',
+    'sw.js', 'index.html', 'manifest.webmanifest', 'fflate.txt'].map(name => new URL(name, base).href)
+  for (const url of requests) {
+    expect(url.origin).toBe(base.origin)
+    // WebKit reports local object URL downloads as requests.
+    if (url.protocol === 'blob:') {
+      expect(url.href.slice(('blob:' + base.origin + '/').length)).toMatch(/^[a-f0-9-]{36}$/i)
+    } else expect(assets).toContain(url.href)
+  }
 })
 
 test('sample, keyboard and narrow screens', async ({page}) => {

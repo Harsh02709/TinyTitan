@@ -20,6 +20,18 @@ ZIP32 also requires each file and the archive to be smaller than 4,294,967,295
 bytes. Both formats allow up to 10,000 entries. Only select high-expansion
 files if you expect their listed sizes and have enough free space.
 
+## Check an archive without saving
+
+In **Extract**, search relative paths across all pages. Filtering leaves your
+selection unchanged. The count includes any selected items hidden by the
+filter. **Select only matches** replaces the selection across all pages.
+
+**Check integrity** decodes up to 4 GiB of selected items in a worker and
+discards each chunk after checking it. This works without a folder picker.
+A successful check means the selected entries match their embedded checksums.
+To verify a backup against the originals, compare the restored bytes too.
+If a payload fails, try checking other entries separately.
+
 ## Check before use
 
 The worker writes a new archive in chunks to origin-private storage. It awaits

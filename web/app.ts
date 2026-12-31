@@ -6,7 +6,7 @@ import { mountBackup } from './backup'
 import { mountBenchmark } from './benchmark'
 import { icon } from './icons'
 import { drop, selected, demo, folderInput } from './files'
-import { type Format, type Job, type Reply, type Stats, type Info, limit, memoryLimit } from './jobs'
+import { type Format, type Job, type Reply, type Stats, type Info, limit, memoryLimit, diskLimit, blockSizes, defaultBlock } from './jobs'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
 const input = (id: string) => $(id) as HTMLInputElement
@@ -28,6 +28,9 @@ let files: Source[] = []
 let archive: File | undefined
 let items: Info[] = []
 let chosen = new Set<string>()
+let filter = ''
+let filtered: Info[] = []
+let blockSize = defaultBlock
 let name = 'archive'
 let format: Format = 'zip'
 let preset: Preset = 'balanced'
@@ -78,6 +81,7 @@ function show(body: string) {
 }
 function fail(error: unknown) {
   $('#error').textContent = error instanceof Error ? error.message : String(error)
+  $('#error').scrollIntoView({ block: 'nearest' })
 }
 function clear() {
   tool.abort()
@@ -88,6 +92,9 @@ function clear() {
   archive = undefined
   items = []
   chosen.clear()
+  filter = ''
+  filtered = []
+  blockSize = defaultBlock
   page = 0
   name = 'archive'
   format = 'zip'
@@ -137,7 +144,13 @@ function selection() {
     <div class="actions"><button class="link" id="pick">Add files</button><button class="link" id="directory">Add folder</button><button class="link" id="reset">Clear</button></div></div>
     ${list(files.map(withSize), 'add')}
     <div class="fields"><label>Archive name<input id="name" value="${escape(name)}" maxlength="245"></label><label>Format<select id="format"><option value="zip">ZIP</option><option value="harsh" ${format === 'harsh' ? 'selected' : ''}>.harsh</option></select></label>${options()}</div>
-    <p id="hint"></p>
+    <details id="advanced" ${format === 'zip' ? 'hidden' : ''}>
+      <summary>Advanced settings</summary>
+      <label>Block size<select id="block-size">${blockSizes.map(n =>
+        `<option value="${n}" ${n === blockSize ? 'selected' : ''}>${n === defaultBlock ? '1 MiB (default)' : n / 1024 + ' KiB'}</option>`).join('')}</select></label>
+      <p class="note">Each block starts a new match history. Smaller blocks use shorter reads and add more headers. The codec keeps 8 MiB of WebAssembly memory at every size.</p>
+    </details>
+    <p id="hint" aria-live="polite"></p>
     <div class="actions"><button id="pack" class="primary" ${total > memoryLimit ? 'disabled' : ''}>Compress ${icon('arrow')}</button>
       ${canSave ? '<button id="save-disk">' + icon('folder') + 'Compress to folder</button>' : ''}</div>
     <p class="note">Downloads up to 256 MiB. ${canSave ? 'For larger jobs, use a new subfolder at a destination you choose. This needs temporary disk space.' : 'For larger jobs, try a current desktop Chromium browser or split the selection.'}</p>
@@ -145,31 +158,66 @@ function selection() {
   hint()
 }
 function hint() {
-  $('#hint').textContent = preset === 'ultra' ? 'Ultra tries multiple encodings and needs more time and memory.' :
+  $('#advanced').hidden = format !== 'harsh'
+  const total = files.reduce((sum, file) => sum + file.blob.size, 0)
+  const zip64 = format === 'zip' && files.some(f => f.blob.size >= 0xffffffff)
+  input('#pack').disabled = total > memoryLimit
+  if (canSave) input('#save-disk').disabled = total > diskLimit || zip64
+  $('#hint').textContent = total > diskLimit ? 'Over the 4 GiB job limit. Remove some items to continue.' :
+    zip64 ? 'This file requires ZIP64. Choose .harsh or select smaller files.' :
+    total > memoryLimit && !canSave ? 'Too large for a download here. Select fewer items or use desktop Chromium.' :
+    preset === 'ultra' ? 'Ultra tries multiple encodings and needs more time and memory.' :
     preset === 'auto' ? (format === 'zip' ? 'Samples three regions to choose Store or DEFLATE.' : 'Samples blocks to select search effort.') : format === 'harsh' ? 'Open .harsh with TinyTitan here or with the native command line.' : ''
 }
-function inspect() {
-  show(`<section><div class="row"><strong>${escape(archive!.name)} · ${format.toUpperCase()}</strong>${again}</div>
-    <div class="row"><span id="count"></span><button class="link" id="toggle">Toggle all</button></div>
+function inspect(message = '') {
+  show(`<section class="inspect"><div class="row"><strong><bdi>${escape(archive!.name)}</bdi> · ${format === 'zip' ? 'ZIP' : '.harsh'}</strong>${again}</div>
     ${format === 'harsh' && items[0]?.path === 'backup.txt'
       ? '<p>Looking for snapshots? Open the file in <a href="#backup">Versioned Backup</a> to restore a version.</p>' : ''}
-    ${list(items,'select')}
+    ${items.length > 1 ? `<input type="search" id="filter" placeholder="Find files or folders" aria-label="Filter archive paths" value="${escape(filter)}" maxlength="1024">` : ''}
+    <div class="row"><span id="count" role="status"></span><div class="actions">
+      <button class="link" id="toggle"></button>
+      <button class="link" id="only" hidden>Select only matches</button></div></div>
+    <div id="matches"></div>
     <div class="actions">${picker ? '<button id="restore-disk" class="primary">' + icon('folder') + 'Restore to folder</button>' : ''}
     <button id="unpack" class="${picker ? '' : 'primary'}">Extract selected ${icon('arrow')}</button>
-    <button id="restore-zip">Save tree as ZIP</button></div>
-    <p class="note" id="restore-note"></p></section>`)
+    <button id="restore-zip">Save tree as ZIP</button>
+    <button id="check">${icon('shield')}Check integrity</button></div>
+    <p class="note" id="restore-note"></p><p id="checked" role="status"></p></section>`)
+  showMatches()
+  if (message) {
+    const status = $('#checked')
+    status.textContent = message
+    status.className = 'verified'
+    status.tabIndex = -1
+    status.focus()
+  }
+}
+
+function showMatches() {
+  const needle = filter.normalize('NFC').toLowerCase()
+  filtered = needle ? items.filter(({path}) => path.normalize('NFC').toLowerCase().includes(needle)) : items
+  $('#matches').innerHTML = filtered.length ? list(filtered, 'select') : '<p>No matching paths. Try another name.</p>'
+  $('#only').hidden = !filter
+  input('#only').disabled = !filtered.length
   updateCount()
 }
+
 function updateCount() {
   const current = items.filter(item => chosen.has(item.path))
   const size = current.reduce((s,i) => s + i.size, 0)
-  $('#count').textContent = chosen.size + ' selected · ' + bytes(size)
+  const hidden = chosen.size - filtered.filter(item => chosen.has(item.path)).length
+  $('#count').textContent = (filter ? filtered.length + ' matches · ' : '') +
+    chosen.size + ' of ' + items.length + ' selected · ' + bytes(size) + (hidden ? ' · ' + hidden + ' hidden and selected' : '')
+  $('#toggle').textContent = chosen.size === items.length ? 'Deselect all' : 'Select all'
+  $('#checked').textContent = ''
+  $('#checked').classList.remove('verified')
   input('#unpack').disabled = size > memoryLimit || !current.some(i => !i.dir)
   input('#restore-zip').disabled = !chosen.size || size > memoryLimit
-  if (picker) input('#restore-disk').disabled = !chosen.size
-  $('#restore-note').textContent = (picker ? 'Restore creates a new subfolder. ' : '') +
-    (size > memoryLimit ? 'Over the download limit. Select fewer items or restore to a folder in desktop Chromium.' :
-    'Extract selected gives individual downloads. Save tree as ZIP keeps folders, including empty ones.')
+  input('#check').disabled = !chosen.size || size > diskLimit
+  if (picker) input('#restore-disk').disabled = !chosen.size || size > diskLimit
+  $('#restore-note').textContent = size > diskLimit ? 'Over the 4 GiB limit. Select fewer items to continue.' :
+    size > memoryLimit ? 'Over the download limit. Check integrity here, or restore to a folder in desktop Chromium.' :
+    'Extract selected gives individual files. Save tree as ZIP keeps folders. Check integrity verifies the selected checksums without saving files.'
 }
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
@@ -196,8 +244,13 @@ function result(data: Reply) {
     case 'index':
       format = data.format
       items = data.entries
+      filter = ''
+      page = 0
       chosen = new Set(items.map(i => i.path))
       inspect()
+      break
+    case 'checked':
+      inspect('CRC-32 passed for ' + data.count + (data.count === 1 ? ' item' : ' items') + ' · ' + bytes(data.size) + '. No files were written.')
       break
     case 'saved':
       show(`<section>${data.stats ? stats(data.stats) : '<h2 class="verified">' + icon('check') + 'CRC-32 passed</h2>'}
@@ -223,6 +276,7 @@ function result(data: Reply) {
 function busy() {
   revoke()
   show(`<section aria-live="polite"><h2 id="stage">Scanning</h2><progress aria-labelledby="stage"></progress><p id="meter"></p><button id="cancel">Cancel</button></section>`)
+  $('#cancel').focus()
 }
 function run(job: Job) {
   busy()
@@ -282,7 +336,7 @@ async function chooseDirectory(action: 'input' | 'pack' | 'unpack') {
         if (signal.aborted) return await temp.remove()
         staging = temp
         pendingFolder = folder
-        run({ kind:'pack', files, preset, format, disk:{parent, folder, name:checkedName(), temp:temp.file} })
+        run({ kind:'pack', files, preset, format, blockSize, disk:{parent, folder, name:checkedName(), temp:temp.file} })
       } else {
         pendingFolder = folder
         run({ kind:'unpack', archive:archive!, selected:items.filter(i => chosen.has(i.path)), disk:{parent, folder} })
@@ -311,7 +365,8 @@ function render() {
     <h2>How do I keep folders?</h2><p>Use Restore to folder in supported desktop browsers, or Save tree as ZIP. Folder jobs accept up to 4 GiB of input or restored data. ZIP32 has a separate limit below 4 GiB for the complete archive. Allow space for a temporary archive and the saved copy. Check a destination for incomplete output after an interruption.</p>
     <h2>Can I keep multiple versions?</h2><p>Open <a href="#backup">Versioned Backup</a> to save several snapshots in one .ttbackup file. Add a complete folder each time. Matching chunks share space. Keep your previous copy until you restore and check the new one.</p>
     <h2>Why did it grow?</h2><p>Photos, video and other compressed files often have little repetition left. Every archive also needs names and headers.</p>
-    <h2>Can I recover damaged files?</h2><p>Try the original copy. Encrypted, ZIP64 and damaged archives are unsupported. CRC-32 detects accidental damage, not tampering. Test a backup by extracting it and comparing all bytes before retiring the original.</p>
+    <h2>How do I check a backup?</h2><p>Open an archive in Extract and choose Check integrity to read selected files and validate their checksums without writing to disk. To check against your originals, restore the backup and compare every byte. Keep a separate copy.</p>
+    <h2>Can I recover damaged files?</h2><p>Try the original copy. Encrypted, ZIP64 and damaged archives are unsupported. CRC-32 detects accidental damage, not tampering.</p>
     ${offlineHelp}</section>` :
     `<section><h2>Local archive tools</h2><p>TinyTitan creates, checks and restores lossless archives in your browser. No account or server processing is required.</p><a href="./fflate.txt">fflate license</a></section>`)
 }
@@ -342,8 +397,14 @@ screen.oninput = e => {
   if (target.id === 'name') name = target.value
   if (target.id === 'format') { format = target.value as Format; hint() }
   if (target.id === 'preset') { preset = target.value as Preset; hint() }
+  if (target.id === 'block-size') blockSize = Number(target.value)
+  if (target.id === 'filter') {
+    filter = target.value
+    page = 0
+    showMatches()
+  }
   if (target.dataset.item) {
-    const path = items[Number(target.dataset.item)].path
+    const path = filtered[Number(target.dataset.item)].path
     if (target.checked) chosen.add(path)
     else chosen.delete(path)
     updateCount()
@@ -379,19 +440,23 @@ screen.onclick = e => {
       case 'reset-local': void resetLocal(); break
       case 'pack':
         checkedName()
-        run({ kind:'pack', files, preset, format })
+        run({ kind:'pack', files, preset, format, blockSize })
         break
       case 'save-disk':
         checkedName()
         limit(files.reduce((n,f) => n + f.blob.size, 0), true)
         void chooseDirectory('pack')
         break
-      case 'toggle': chosen = chosen.size === items.length ? new Set() : new Set(items.map(i => i.path)); inspect(); break
-      case 'unpack': case 'restore-disk': case 'restore-zip': {
+      case 'toggle': case 'only':
+        chosen = b.id === 'only' ? new Set(filtered.map(i => i.path)) :
+          chosen.size === items.length ? new Set() : new Set(items.map(i => i.path))
+        showMatches()
+        break
+      case 'unpack': case 'restore-disk': case 'restore-zip': case 'check': {
         const selected = items.filter(i => chosen.has(i.path))
-        limit(selected.reduce((s,i) => s + i.size, 0), b.id === 'restore-disk')
+        limit(selected.reduce((s,i) => s + i.size, 0), b.id === 'restore-disk' || b.id === 'check')
         if (b.id === 'restore-disk') void chooseDirectory('unpack')
-        else run({ kind:'unpack', archive:archive!, selected, zip:b.id === 'restore-zip' })
+        else run({ kind:'unpack', archive:archive!, selected, zip:b.id === 'restore-zip', checkOnly:b.id === 'check' })
       }
         break
       case 'open': inspectPacked = true; location.hash = 'extract'; break

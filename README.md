@@ -2,8 +2,9 @@
 
 A local-first file and folder compressor. Choose files, drop a directory or try
 the sample. The browser builds a ZIP or .harsh archive, reads it back and compares the restored
-bytes before offering a download. Use Extract to inspect paths, check CRC-32
-and download selected files. No service receives the input.
+bytes before offering a download. Use Extract to search paths and download
+selected files. **Check integrity** reads their contents and validates CRC-32
+without writing output. No service receives the input.
 
 ## Back up a project
 
@@ -45,14 +46,17 @@ npm run preview
 
 Open `http://127.0.0.1:4173/TinyTitan/`. Only `dist/TinyTitan/` contains the
 static site. See [Pages setup and release checks](docs/OFFLINE.md#publish).
-Use `CHROMIUM_PATH` to test an existing Chromium executable.
+Use `CHROMIUM_PATH` to test an existing Chromium executable. For larger
+checks, see the [1 GB browser tests](docs/LARGE.md) and the [native 4 GiB
+boundary test](docs/NATIVE.md#build-and-check).
 
 For general sharing use ZIP. For .harsh, recipients need TinyTitan. The
 [native CLI](docs/NATIVE.md) can create, list, verify, extract and benchmark
 these archives offline. For several independent archives, try
 `batch-compress`, `batch-extract` and `test` with multiple paths. See the
 [Windows x64 instructions](docs/NATIVE.md#windows-build) for packaged builds.
- The [v1 format](docs/FORMAT.md) and [shared C++20
+
+The [v1 format](docs/FORMAT.md) and [shared C++20
 codec](docs/CODEC.md) describe a complete example from bytes to tokens and back.
 The browser loads the same block codec as freestanding WebAssembly.
 

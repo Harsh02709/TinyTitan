@@ -3,11 +3,14 @@ import type { Destination } from './disk'
 
 export type Info = Omit<Entry, 'read'>
 export type Format = 'zip' | 'harsh'
+export const blockSizes = [64 << 10, 256 << 10, 1 << 20]
+export const defaultBlock = blockSizes[2]
+
 export type Job =
-  | { kind: 'pack'; files: Source[]; preset: Preset; format: Format;
+  | { kind: 'pack'; files: Source[]; preset: Preset; format: Format; blockSize?: number;
       disk?: Destination & { name: string; temp: FileSystemFileHandle } }
   | { kind: 'scan'; archive: Blob }
-  | { kind: 'unpack'; archive: Blob; selected: Info[]; disk?: Destination; zip?: boolean }
+  | { kind: 'unpack'; archive: Blob; selected: Info[]; disk?: Destination; zip?: boolean; checkOnly?: boolean }
 
 export type Stats = {
   input: number; output: number; total: number
@@ -18,6 +21,7 @@ export type Reply =
   | { kind: 'progress'; stage: string; bytes: number; total: number; ms: number }
   | { kind: 'index'; entries: Info[]; format: Format }
   | { kind: 'packed'; archive: Blob; stats: Stats }
+  | { kind: 'checked'; count: number; size: number }
   | { kind: 'restored'; files: Source[]; zip?: Blob }
   | { kind: 'saved'; folder: string; stats?: Stats }
 
