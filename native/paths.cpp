@@ -57,19 +57,8 @@ string key(const string& component) {
     return result;
 }
 
-string basename(const fs::path& path) {
-    auto bytes = path.filename().u8string();
-    return {bytes.begin(), bytes.end()};
-}
-
 void scan(const fs::path& path, const string& name, Paths& paths, std::vector<Source>& out) {
-    auto status = fs::symlink_status(path);
-    bool directory = fs::is_directory(status);
-    require(directory || fs::is_regular_file(status), "Expected regular file or folder, no links");
-#ifdef _WIN32
-    require((GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) == 0,
-            "Reparse points are unsupported");
-#endif
+    bool directory = fs::is_directory(input_status(path));
     Entry entry{name, directory, directory ? 0 : fs::file_size(path)};
     paths.add(entry);
     out.push_back({entry, path});
@@ -81,10 +70,26 @@ void scan(const fs::path& path, const string& name, Paths& paths, std::vector<So
 }
 } // namespace
 
+string basename(const fs::path& path) {
+    auto bytes = path.filename().u8string();
+    return {bytes.begin(), bytes.end()};
+}
+
+fs::file_status input_status(const fs::path& path) {
+    auto status = fs::symlink_status(path);
+    require(fs::is_directory(status) || fs::is_regular_file(status),
+            "Expected regular file or folder, no links");
+#ifdef _WIN32
+    require((GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) == 0,
+            "Reparse points are unsupported");
+#endif
+    return status;
+}
+
 void Paths::add(const Entry& entry) {
-    require(++entries <= max_entries, "Too many entries");
-    require(entry.size <= max_total - total, "Decoded data exceeds 16 GiB");
-    total += entry.size;
+    require(++budget.entries <= max_entries, "Too many entries");
+    require(entry.size <= max_total - budget.total, "Decoded data exceeds 16 GiB");
+    budget.total += entry.size;
     require(entry.name.size() <= 1024, "Path exceeds 1024 bytes");
     Node* node = &root;
     size_t start = 0;
@@ -94,7 +99,7 @@ void Paths::add(const Entry& entry) {
         string part = entry.name.substr(start, end - start);
         auto [child, inserted] = node->children.try_emplace(key(part), Node{part, Kind::parent, {}});
         node = &child->second;
-        if (inserted) require(++nodes <= 50000, "Too many paths");
+        if (inserted) require(++budget.nodes <= 50000, "Too many paths");
         require(node->original == part, "Case or Unicode path collision");
         if (end == string::npos) {
             require(node->kind == Kind::parent && (entry.directory || node->children.empty()),
@@ -107,9 +112,10 @@ void Paths::add(const Entry& entry) {
     }
 }
 
-std::vector<Source> collect(const std::vector<fs::path>& inputs) {
+std::vector<Source> collect(const std::vector<fs::path>& inputs, Budget* batch) {
     std::vector<Source> result;
-    Paths paths;
+    Budget local;
+    Paths paths(batch ? *batch : local);
     for (auto path : inputs) {
         while (!path.has_filename() && path.has_relative_path()) path = path.parent_path();
         scan(path, basename(path), paths, result);

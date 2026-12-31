@@ -24,7 +24,7 @@ class Archive {
     std::ifstream stream;
     std::vector<Record> records;
 public:
-    explicit Archive(const fs::path& file);
+    explicit Archive(const fs::path& file, Budget* batch = nullptr);
     void list() const;
     // Validate checksums, optionally writing to a fresh directory or
     // comparing the decoded bytes with the sources in their original order.

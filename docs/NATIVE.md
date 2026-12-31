@@ -26,6 +26,38 @@ cmake --build build-check --parallel 2
 ctest --test-dir build-check --output-on-failure
 ```
 
+For a separate 64-bit size and offset check, allow 13 GiB free in the build
+directory and run `python3 native/test_large.py build/tinytitan`. This
+optional test generates 4 GiB plus one byte of zeros with markers crossing
+the 1 MiB, 2 GiB and 4 GiB boundaries. It compares every restored byte from
+both a Fast archive and an independent stored archive whose payload and
+footer offsets cross 4 GiB. The temporary files are removed on normal exit.
+The compression ratio reflects the deliberately repetitive input.
+
+### Windows build
+
+A successful [Windows workflow](../.github/workflows/windows.yml) on
+`main` provides a `TinyTitan-Windows-x64` artifact for seven days. Extract
+the whole ZIP to a trusted folder. The package uses the 64-bit Visual C++
+runtime and includes ICU 78.1 with its license. These builds are unsigned.
+
+Use the Visual Studio 2022 Developer PowerShell with the C++ desktop
+workload, CMake, Python 3 and vcpkg. Set `VCPKG_ROOT` to the vcpkg checkout.
+From the project root, run
+
+```powershell
+& "$env:VCPKG_ROOT/vcpkg.exe" install icu:x64-windows
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build build --config Release --parallel 2
+ctest --test-dir build -C Release --output-on-failure
+./build/Release/tinytitan.exe version
+```
+
+Keep the ICU DLLs beside the executable. The CLI accepts Unicode arguments
+and uses wide Windows console output for entry names. Redirected listings
+use UTF-8. The MSVC manifest opts into long paths on systems that already
+support them. Use short source and destination roots where limits apply.
+
 ## Round trip
 
 This example uses a new temporary directory so repeated runs leave earlier
@@ -59,7 +91,7 @@ build the same bytes using Python's binary packing and CRC32 functions.
   extra metadata. Keep the source tree unchanged during the operation.
 - `list archive` validates structure, paths and metadata and prints each
   entry's type, byte length and name. It skips payloads.
-- `test archive` decodes every block and checks both block and file CRC32.
+- `test archive...` decodes every block and checks both block and file CRC32.
   A checksum can detect damage. Anyone able to edit the archive can also
   recalculate checksums.
 - `extract archive new-directory` checks metadata first, then writes a
@@ -76,6 +108,32 @@ build the same bytes using Python's binary packing and CRC32 functions.
 Presets are `fast`, `balanced` (default), `maximum`, `ultra` and `automatic`
 (`auto`). See [block encoding](CODEC.md) for search limits and selection.
 
+## Process separate archives together
+
+Use `compress` to bundle several inputs in **one** archive. To make a
+separate archive per input, use `batch-compress [--preset NAME] new-folder
+input...`. Restore each archive into its own subfolder with
+`batch-extract new-folder archive...`. Continue the temporary example above
+with a text file and a folder that contain the same filename.
+
+```sh
+mkdir art
+printf 'level two' > art/a.txt
+"$tool" batch-compress --preset fast packed a.txt art
+"$tool" test packed/a.txt.harsh packed/art.harsh
+"$tool" batch-extract unpacked packed/a.txt.harsh packed/art.harsh
+cmp a.txt unpacked/a.txt/a.txt
+cmp art/a.txt unpacked/art/art/a.txt
+```
+
+The outer subfolder takes the archive's filename with a final `.harsh`
+removed when present. The inner tree preserves the original names. The CLI
+checks each archive's signature regardless of extension. Duplicate, unsafe
+or overlong output names stop the job. Choose different input basenames or
+run separate batches. Both batch commands publish the entire new folder
+only after all checks pass. A failure in a later input leaves the requested
+destination absent.
+
 ## Safety and limits
 
 [The writer](../native/archive.cpp) reads up to 1 MiB per block and calls
@@ -84,8 +142,9 @@ each block and compares every byte with the original file. The reader
 builds a bounded index of offsets and lengths, then revisits those offsets
 one block at a time. Memory grows with names and block count. The native
 limits are 16 GiB of total decoded data, 1,000,000 blocks, 10,000 entries
-and 50,000 paths counting implied directories. Use `list` before extracting
-an unfamiliar archive.
+and 50,000 paths counting implied directories. Multi-archive commands share
+these limits across the batch. Use `list` before extracting an unfamiliar
+archive.
 
 [Path checks](../native/paths.cpp) split names on slashes and insert
 components into a tree keyed by Unicode case folding and NFC normalization.
@@ -94,7 +153,7 @@ Paths allow up to 64 components, 255 UTF-8 bytes per component and
 1,024 bytes overall. Links, device names, traversal and non-portable names
 are unsupported. Filesystem limits may be stricter.
 
-Both operations stage their result beside the requested destination.
+Commands that produce files stage their result beside the requested destination.
 A no-replace rename publishes completed output. Existing destinations and
 filesystems without this rename capability cause a failure. Errors return
 a nonzero exit code. An abrupt termination can leave a hidden

@@ -49,7 +49,10 @@ Use `CHROMIUM_PATH` to test an existing Chromium executable.
 
 For general sharing use ZIP. For .harsh, recipients need TinyTitan. The
 [native CLI](docs/NATIVE.md) can create, list, verify, extract and benchmark
-these archives offline. The [v1 format](docs/FORMAT.md) and [shared C++20
+these archives offline. For several independent archives, try
+`batch-compress`, `batch-extract` and `test` with multiple paths. See the
+[Windows x64 instructions](docs/NATIVE.md#windows-build) for packaged builds.
+ The [v1 format](docs/FORMAT.md) and [shared C++20
 codec](docs/CODEC.md) describe a complete example from bytes to tokens and back.
 The browser loads the same block codec as freestanding WebAssembly.
 

@@ -16,9 +16,11 @@ using Seconds = std::chrono::duration<double>;
 
 constexpr const char* usage = R"(Usage:
   tinytitan compress [--preset NAME] output.harsh input...
+  tinytitan batch-compress [--preset NAME] new-folder input...
   tinytitan list archive.harsh
-  tinytitan test archive.harsh
+  tinytitan test archive.harsh...
   tinytitan extract archive.harsh new-folder
+  tinytitan batch-extract new-folder archive.harsh...
   tinytitan benchmark [--preset NAME] input...
   tinytitan version
 Presets: fast, balanced (default), maximum, ultra, automatic
@@ -29,7 +31,53 @@ void fresh_target(const fs::path& target) {
             "Choose a new output path");
 }
 
-void compress(const std::vector<fs::path>& args, bool benchmark) {
+// Scan before staging, in case the output parent is inside a source tree.
+// Publish one completed directory so a failed item leaves no partial batch.
+void batch(const fs::path& target, const std::vector<fs::path>& inputs,
+           bool creating, unsigned effort = 1) {
+    fresh_target(target);
+    require(inputs.size() <= max_entries, "Too many inputs");
+    Budget budget, output_names;
+    Paths names(output_names);
+    struct Job {
+        fs::path output;
+        std::vector<Source> sources;
+    };
+    std::vector<Job> jobs;
+    for (const auto& input : inputs) {
+        Job job;
+        string name;
+        if (creating) {
+            job.sources = collect({input}, &budget);
+            // The root sorts before all its descendants.
+            name = job.sources.front().entry.name + ".harsh";
+        } else {
+            name = basename(input);
+            if (name.ends_with(".harsh")) name.resize(name.size() - 6);
+        }
+        names.add({name, !creating, 0});
+        job.output = local_path(name);
+        jobs.push_back(std::move(job));
+    }
+
+    Stage stage(target.parent_path());
+    require(fs::create_directory(stage.data()), "Cannot create batch directory");
+    for (size_t i = 0; i < jobs.size(); ++i) {
+        auto path = stage.data() / jobs[i].output;
+        if (creating) {
+            pack(jobs[i].sources, path, effort);
+            Archive(path).restore(nullptr, &jobs[i].sources);
+        } else {
+            Archive(inputs[i], &budget).restore(&path);
+        }
+    }
+    stage.publish(target);
+    std::cout << jobs.size() << " archives, " << budget.total << " decoded bytes\n"
+              << (creating ? "Verified against originals\n" : "Extracted. Archive checksums passed\n");
+}
+
+void compress(const std::vector<fs::path>& args) {
+    bool benchmark = args[0] == "benchmark";
     constexpr std::array presets{"fast", "balanced", "maximum", "ultra", "automatic"};
     unsigned effort = 1;
     auto first = args.begin() + 1;
@@ -41,12 +89,16 @@ void compress(const std::vector<fs::path>& args, bool benchmark) {
         ++first;
     }
     require(args.end() - first >= (benchmark ? 1 : 2), usage);
+    if (effort == 3) std::cerr << "Ultra may use more time and memory\n";
+    if (args[0] == "batch-compress") {
+        batch(*first, {first + 1, args.end()}, true, effort);
+        return;
+    }
     fs::path target;
     if (!benchmark) {
         target = *first++;
         fresh_target(target);
     }
-    if (effort == 3) std::cerr << "Ultra may use more time and memory\n";
     auto start = Clock::now();
     auto sources = collect({first, args.end()});
     uint64_t raw = 0;
@@ -85,13 +137,16 @@ void run(const std::vector<fs::path>& args) {
     } else if ((verb == "version" || verb == "--version") && args.size() == 1) {
         std::cout << "TinyTitan 0.1.0\nMade By Harsh Khatri (Harsh02709)\n"
                      "https://github.com/Harsh02709\n";
-    } else if (verb == "compress" || verb == "benchmark") {
-        compress(args, verb == "benchmark");
+    } else if (verb == "compress" || verb == "benchmark" || verb == "batch-compress") {
+        compress(args);
     } else if (verb == "list" && args.size() == 2) {
         Archive(args[1]).list();
-    } else if (verb == "test" && args.size() == 2) {
-        Archive(args[1]).restore();
+    } else if (verb == "test" && args.size() >= 2) {
+        Budget budget;
+        for (size_t i = 1; i < args.size(); ++i) Archive(args[i], &budget).restore();
         std::cout << "Archive checksums passed\n";
+    } else if (verb == "batch-extract" && args.size() >= 3) {
+        batch(args[1], {args.begin() + 2, args.end()}, false);
     } else if (verb == "extract" && args.size() == 3) {
         fresh_target(args[2]);
         Archive input(args[1]);

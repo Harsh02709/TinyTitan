@@ -80,12 +80,73 @@ class Cli(unittest.TestCase):
             packed, restored = self.root / preset, self.root / (preset + '.out')
             self.cli('compress', '--preset', preset, packed, self.input, 'assets/')
             self.cli('test', packed)
+            self.assertIn('assets/खेल/🎮/a.bin', self.cli('list', packed))
             self.cli('extract', packed, restored)
             self.assertEqual(tree(restored / 'assets'), expected)
             self.assertEqual((restored / 'input.bin').read_bytes(), self.input.read_bytes())
         self.assertEqual(tree(source), expected)
         self.assertIn('Verified against originals', self.cli('benchmark', source))
         self.assertNotIn('%', self.cli('benchmark', source / 'a.bin'))
+
+    def test_batch(self):
+        first = self.root / '🎮.txt'
+        first.write_bytes(b'level 1' * 1000)
+        project = self.root / 'खेल'
+        (project / 'empty').mkdir(parents=True)
+        (project / first.name).write_bytes(b'level 2')
+        expected = tree(project)
+        # The batch output is inside a source. Never include staged data.
+        packed = project / 'archives'
+        result = self.cli('batch-compress', '--preset', 'maximum', packed, first, 'खेल/')
+        self.assertIn('Verified against originals', result)
+        a, b = packed / '🎮.txt.harsh', packed / 'खेल.harsh'
+        self.assertEqual(set(packed.iterdir()), {a, b})
+        self.cli('compress', '--preset', 'maximum', 'reference', first)
+        self.assertEqual(a.read_bytes(), (self.root / 'reference').read_bytes())
+        self.assertIn('checksums passed', self.cli('test', a, b))
+        self.cli('batch-extract', self.out, a, b)
+        self.assertEqual(tree(self.out / '🎮.txt'), {'🎮.txt': first.read_bytes()})
+        self.assertEqual(tree(self.out / 'खेल' / 'खेल'), expected)
+        self.cli('batch-compress', packed, first, fails=True)
+        self.cli('batch-extract', self.out, a, b, fails=True)
+        self.assertEqual(tree(self.out / 'खेल' / 'खेल'), expected)
+        self.assertEqual(a.read_bytes(), (self.root / 'reference').read_bytes())
+
+    def test_batch_rollback(self):
+        self.input.write_bytes(GOLDEN)
+        damaged = bytearray(GOLDEN)
+        damaged[37] ^= 1  # Alter a payload byte but keep the valid metadata.
+        bad = self.root / 'bad.harsh'
+        bad.write_bytes(damaged)
+        self.assertNotIn('passed', self.cli('test', self.input, bad, fails=True))
+        self.cli('batch-extract', self.out, self.input, bad, fails=True)
+        self.cli('batch-compress', self.out, self.input, 'missing', fails=True)
+        self.assertFalse(self.out.exists())
+        self.assertEqual(self.input.read_bytes(), GOLDEN)
+        self.assertEqual(bad.read_bytes(), damaged)
+
+    def test_batch_names(self):
+        self.input.write_bytes(GOLDEN)
+        nested = self.root / 'nested'
+        nested.mkdir()
+        other = nested / 'INPUT.bin'
+        other.write_bytes(GOLDEN)
+        for verb in ('batch-extract', 'batch-compress'):
+            self.cli(verb, self.out, self.input, other, fails=True)
+            self.cli(verb, self.out, fails=True)
+        for name in ('...harsh', '..harsh', '.harsh', 'input.bin.harsh'):
+            path = nested / name
+            path.write_bytes(GOLDEN)
+            self.cli('batch-extract', self.out, self.input, path, fails=True)
+        self.assertFalse(self.out.exists())
+
+    def test_batch_limits(self):
+        self.input.write_bytes(archive(*(entry(str(i)) for i in range(10_000))))
+        other = self.root / 'other'
+        other.write_bytes(GOLDEN)
+        self.cli('test', other, self.input, fails=True)
+        self.cli('batch-extract', self.out, other, self.input, fails=True)
+        self.assertFalse(self.out.exists())
 
     def test_parents(self):
         self.input.write_bytes(archive(entry('a/b/c', b'yes'), entry('a', kind=2)))
@@ -110,6 +171,11 @@ class Cli(unittest.TestCase):
         link.symlink_to(self.input)
         self.cli('compress', self.out, link, fails=True)
         self.cli('extract', self.input, link, fails=True)
+        self.cli('list', link, fails=True)
+        self.cli('batch-extract', self.out, link, fails=True)
+        fifo = self.root / 'pipe'
+        os.mkfifo(fifo)
+        self.cli('test', fifo, fails=True)
         self.assertFalse(self.out.exists())
         self.assertEqual(self.input.read_bytes(), GOLDEN)
 
@@ -151,9 +217,10 @@ class Cli(unittest.TestCase):
             self.reject(archive((pack('<BHcQ', 1, 1, b'x', size), b'', bytes(4))))
         entries = [entry(str(i)) for i in range(10_001)]
         self.reject(archive(*entries))
-        for raw, packed in [(0, 1), (100, 1), (3, 0), (3, 5), (2**20 + 1, 1)]:
+        for raw, packed in [(0, 1), (100, 1), (3, 0), (3, 1), (3, 5), (2**20 + 1, 1)]:
             info = pack('<BHcQIII', 1, 1, b'x', 3, raw, packed, 0)
             self.reject(archive((info, b'\0', bytes(4))))
+            self.cli('list', self.input, fails=True)
 
 
 if __name__ == '__main__':

@@ -24,6 +24,12 @@ struct Entry {
     uint64_t size;
 };
 
+// One allowance across all inputs, even when a batch has several path trees.
+struct Budget {
+    size_t entries = 0, nodes = 0, blocks = 0;
+    uint64_t total = 0;
+};
+
 // Insert both implicit and explicit directories. No file can be a parent.
 class Paths {
     enum class Kind { parent, folder, file };
@@ -33,9 +39,9 @@ class Paths {
         std::map<string, Node> children;
     };
     Node root{"", Kind::folder, {}};
-    size_t nodes = 0, entries = 0;
-    uint64_t total = 0;
+    Budget& budget;
 public:
+    explicit Paths(Budget& limits): budget(limits) {}
     void add(const Entry& entry);
 };
 
@@ -44,8 +50,10 @@ struct Source {
     fs::path file;
 };
 
-std::vector<Source> collect(const std::vector<fs::path>& inputs);
+std::vector<Source> collect(const std::vector<fs::path>& inputs, Budget* batch = nullptr);
 fs::path local_path(const string& utf8);
+string basename(const fs::path& path);
+fs::file_status input_status(const fs::path& path);
 
 // Work in a new private sibling directory. Only a completed result can
 // be published, using a rename that fails if the destination exists.

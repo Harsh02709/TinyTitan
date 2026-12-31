@@ -4,4 +4,5 @@
 - Follow README.md for build and test commands. Linux GCC 14 release and sanitizer CTests, Node 24 and Chromium at /TinyTitan/ passed. WebKit on Linux restored both formats and a backup. Directory tests substitute a picker over real origin-private storage. Native OS pickers and Windows remain untested.
 - The Pages workflow runs tests on pushes to main and pull requests. Manual release requires an administrator to set the Pages source to GitHub Actions. Pages is disabled and the project URL returns HTTP 404. See docs/OFFLINE.md.
 - Source verification uses 1 MiB reads. Archive checks now cover Unicode case collisions, Unix ZIP link metadata and bounded output for tiny .harsh blocks. The .harsh v1 fixture remains compatible.
-- Next, extend native batch operations and test Windows portability.
+- The CLI also handles batch-compress, batch-extract and multi-archive test with shared limits. Linux release and ASan/UBSan CTests passed. Windows x64 build and smoke tests are in .github/workflows/windows.yml.
+- Next, check the Windows run and expose an integrity check without writing extracted files in web/app.ts and web/worker.ts.

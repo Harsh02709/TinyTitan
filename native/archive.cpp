@@ -9,6 +9,10 @@
 #include <iostream>
 #include <memory>
 #include <set>
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 namespace titan {
 namespace {
@@ -46,16 +50,33 @@ void end_of_file(std::istream& stream) {
     require(stream.peek() == EOF && stream.eof() && !stream.bad(), "Extra bytes or read error");
 }
 
+// Even in a fresh staging directory, two distinct names can alias on disk.
+// Exclusive creation protects earlier outputs against accidental truncation.
+using Output = std::unique_ptr<std::FILE, int (*)(std::FILE*)>;
+Output create_file(const fs::path& path) {
+#ifdef _WIN32
+    auto* f = _wfopen(path.c_str(), L"wbx");
+#else
+    auto* f = std::fopen(path.c_str(), "wbx");
+#endif
+    require(f, "Cannot create output file exclusively");
+    return {f, std::fclose};
+}
+
+void finish_file(Output& file) {
+    if (file) require(std::fclose(file.release()) == 0, "Cannot finish output file");
+}
+
 class Writer {
-    std::ofstream stream;
+    Output stream;
+    uint64_t position = 0;
 public:
     CRC metadata;
-    explicit Writer(const fs::path& file): stream(file, std::ios::binary) {
-        stream.exceptions(std::ios::badbit | std::ios::failbit);
-    }
+    explicit Writer(const fs::path& file): stream(create_file(file)) {}
 
     void put(const void* data, size_t len, bool meta) {
-        stream.write(static_cast<const char*>(data), len);
+        require(std::fwrite(data, 1, len, stream.get()) == len, "Cannot write archive");
+        position += len;
         if (meta) metadata.add(data, len);
     }
 
@@ -70,12 +91,12 @@ public:
     }
 
     void finish(size_t count) {
-        auto offset = stream.tellp();
+        auto offset = position;
         number(255, 1, false);
         number(count, 4, false);
         number(metadata.value(), 4, false);
         number(offset, 8, false);
-        stream.close();
+        finish_file(stream);
     }
 };
 
@@ -118,7 +139,6 @@ public:
 // A filesystem alias must never merge two different names during extraction.
 struct Destination {
     std::set<fs::path> folders;
-    using Output = std::unique_ptr<std::FILE, int (*)(std::FILE*)>;
     Output file{nullptr, std::fclose};
 
     void open(const fs::path& root, const Entry& entry) {
@@ -129,17 +149,7 @@ struct Destination {
             if (folders.insert(folder).second)
                 require(fs::create_directory(folder), "Directory collision");
         }
-        if (entry.directory) return;
-#ifdef _WIN32
-        file.reset(_wfopen((root / name).c_str(), L"wbx"));
-#else
-        file.reset(std::fopen((root / name).c_str(), "wbx"));
-#endif
-        require(bool(file), "Cannot create output file exclusively");
-    }
-
-    void close() {
-        if (file) require(std::fclose(file.release()) == 0, "Cannot finish output file");
+        if (!entry.directory) file = create_file(root / name);
     }
 };
 } // namespace
@@ -178,8 +188,11 @@ void pack(const std::vector<Source>& sources, const fs::path& target, unsigned e
     out.finish(sources.size());
 }
 
-Archive::Archive(const fs::path& file): stream(file, std::ios::binary) {
-    require(bool(stream) && fs::is_regular_file(file), "Cannot open archive");
+Archive::Archive(const fs::path& file, Budget* batch) {
+    // Opening a FIFO first can block indefinitely, even for a list operation.
+    require(fs::is_regular_file(input_status(file)), "Expected a regular archive file");
+    stream.open(file, std::ios::binary);
+    require(bool(stream), "Cannot open archive");
     std::array<unsigned char, header.size()> signature{};
     read_exact(stream, signature.data(), signature.size());
     require(signature == header, "Expected a TinyTitan archive with supported version and flags");
@@ -187,8 +200,9 @@ Archive::Archive(const fs::path& file): stream(file, std::ios::binary) {
     // First pass indexes the archive and validates names and budgets before
     // extraction. Each seek is bounded by a checked block length.
     Reader in(stream);
-    Paths paths;
-    unsigned blocks = 0;
+    Budget local;
+    Budget& budget = batch ? *batch : local;
+    Paths paths(budget);
     while (true) {
         auto offset = in.position();
         auto type = static_cast<unsigned char>(in.number(1, false));
@@ -207,9 +221,9 @@ Archive::Archive(const fs::path& file): stream(file, std::ios::binary) {
         paths.add(entry);
         Record record{entry, {}, 0};
         for (auto left = entry.size; left;) {
-            require(++blocks <= max_blocks, "Too many blocks");
+            require(++budget.blocks <= max_blocks, "Too many blocks");
             auto raw = in.word(), packed = in.word(), crc = in.word();
-            require(raw && raw <= left && raw <= block_size && packed && packed <= raw + 1,
+            require(raw && raw <= left && raw <= block_size && packed >= 2 && packed <= raw + 1,
                     "Invalid block length");
             record.blocks.push_back({in.position(), raw, packed, crc});
             stream.seekg(packed, std::ios::cur);
@@ -224,7 +238,21 @@ Archive::Archive(const fs::path& file): stream(file, std::ios::binary) {
 void Archive::list() const {
     for (const auto& record : records) {
         const auto& e = record.entry;
-        std::cout << (e.directory ? "dir " : "file") << '\t' << e.size << '\t' << e.name << '\n';
+        string line = (e.directory ? "dir \t" : "file\t") + std::to_string(e.size) + '\t' + e.name;
+#ifdef _WIN32
+        // Keep redirected output in UTF-8. A console accepts UTF-16 directly,
+        // without changing the code page of the parent terminal.
+        HANDLE console = GetStdHandle(STD_OUTPUT_HANDLE);
+        DWORD mode;
+        if (GetConsoleMode(console, &mode)) {
+            auto wide = local_path(line + "\r\n").native();
+            DWORD written;
+            require(WriteConsoleW(console, wide.data(), static_cast<DWORD>(wide.size()), &written,
+                                  nullptr) && written == wide.size(), "Cannot print entry");
+            continue;
+        }
+#endif
+        std::cout << line << '\n';
     }
 }
 
@@ -272,7 +300,7 @@ double Archive::restore(const fs::path* destination, const std::vector<Source>* 
         }
         require(record.crc == file.value(), "File checksum mismatch");
         if (original.is_open()) end_of_file(original);
-        output.close();
+        finish_file(output.file);
     }
     return std::chrono::duration<double>(comparison).count();
 }
