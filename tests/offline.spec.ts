@@ -7,16 +7,52 @@ import { extname } from 'node:path'
 
 const files = ['index.html', 'manifest.webmanifest', 'app.js', 'style.css', 'worker.js', 'codec.wasm', 'fflate.txt', 'icon.svg', 'box.svg']
 
+// Use a disposable origin so the server can be stopped entirely. In WebKit,
+// the browser's emulated offline mode can block even service worker reloads.
+async function serve() {
+  // Isolate version changes on an ephemeral origin. Never modify the build on disk.
+  const site = new Map<string, Buffer>()
+  for (const name of [...files, 'sw.js']) site.set(name, await readFile('dist/TinyTitan/' + name))
+  const mime: Record<string,string> = {
+    '.js':'text/javascript', '.css':'text/css', '.html':'text/html', '.svg':'image/svg+xml',
+    '.webmanifest':'application/manifest+json', '.wasm':'application/wasm'
+  }
+  const server = createServer((req, res) => {
+    const file = req.url?.match(/^\/TinyTitan\/([\w.-]*)$/)?.[1]
+    const name = file === '' ? 'index.html' : file
+    if (!name || !site.has(name)) return res.writeHead(404).end()
+    res.writeHead(200, {'Content-Type': mime[extname(name)] || 'text/plain', 'Cache-Control':'no-store'})
+    res.end(site.get(name))
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  if (!address || typeof address === 'string') throw Error('Missing test server address.')
+  const url = 'http://127.0.0.1:' + address.port + '/TinyTitan/'
+  async function stop() {
+    const closed = once(server, 'close')
+    server.close()
+    server.closeAllConnections()
+    await closed
+  }
+  return { site, url, stop }
+}
+
 async function ready(page: Page) {
   await expect(page.locator('#offline-status')).toContainText('Ready offline')
   await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
 }
 
-test('offline hash reload, both formats, private cache and scoped reset', async ({page, context}) => {
-  await page.goto('./#help')
-  await ready(page)
-  await context.setOffline(true)
-  expect((await page.reload())?.fromServiceWorker()).toBe(true)
+test('offline hash reload, both formats, private cache and scoped reset', async ({page, context, browserName}) => {
+  const { url, stop } = await serve()
+  try {
+    await page.goto(url + '#help')
+    await ready(page)
+  } finally {
+    await stop()
+  }
+  const reload = await page.reload()
+  if (browserName === 'chromium') expect(reload?.fromServiceWorker()).toBe(true)
   await ready(page)
   const data = Buffer.from([0, 1, 2, 255, 11, 15, 255, 3])
   const responses: string[] = []
@@ -35,8 +71,10 @@ test('offline hash reload, both formats, private cache and scoped reset', async 
     await page.locator('a[download]').click()
     expect(await readFile(await (await restored).path())).toEqual(data)
   }
-  expect(responses.some(url => url.endsWith('/worker.js'))).toBe(true)
-  expect(responses.some(url => url.endsWith('/codec.wasm'))).toBe(true)
+  if (browserName === 'chromium') {
+    expect(responses.some(url => url.endsWith('/worker.js'))).toBe(true)
+    expect(responses.some(url => url.endsWith('/codec.wasm'))).toBe(true)
+  }
   const cached = await page.evaluate(async () => {
     const [key] = await caches.keys()
     const requests = await (await caches.open(key)).keys()
@@ -46,24 +84,59 @@ test('offline hash reload, both formats, private cache and scoped reset', async 
 
   await page.locator('nav a[href="#help"]').click()
   await page.locator('#theme').click()
-  await page.evaluate(async () => {
+  const hasStaging = await page.evaluate(async () => {
     await caches.open('unrelated')
     localStorage.setItem('unrelated', 'keep')
+    if (!navigator.storage?.getDirectory || !navigator.locks || !crypto.randomUUID) return false
     const root = await navigator.storage.getDirectory()
     await root.getFileHandle('unrelated', { create:true })
     await root.getFileHandle('tinytitan-stage-' + crypto.randomUUID(), { create:true })
+    return true
   })
   page.once('dialog', dialog => dialog.accept())
   await page.locator('#reset-local').click()
   await expect(page.locator('#offline-status')).toContainText('cleared')
-  expect(await page.evaluate(async () => {
+  expect(await page.evaluate(async hasStaging => {
     const remaining = []
-    for await (const key of (await navigator.storage.getDirectory()).keys()) remaining.push(key)
+    if (hasStaging) {
+      for await (const key of (await navigator.storage.getDirectory()).keys()) remaining.push(key)
+    }
     return {
       keys: await caches.keys(), remaining, prefs: Object.keys(localStorage),
       scopes: (await navigator.serviceWorker.getRegistrations()).map(reg => reg.scope)
     }
-  })).toEqual({ keys:['unrelated'], remaining:['unrelated'], prefs:['unrelated'], scopes:[] })
+  }, hasStaging)).toEqual({ keys:['unrelated'], remaining:hasStaging ? ['unrelated'] : [], prefs:['unrelated'], scopes:[] })
+})
+
+test('a silently discarded cache write never produces an offline-ready installation', async ({page}) => {
+  const { site, url, stop } = await serve()
+  try {
+    const write = 'await cache.addAll(requests)'
+    const source = site.get('sw.js')!.toString()
+    expect(source).toContain(write)
+    site.set('sw.js', Buffer.from(source.replace(write, write + "\n      await cache.delete(scope + 'codec.wasm')")))
+    await page.goto(url + '#help')
+    await expect(page.locator('#offline-status')).toContainText('unavailable')
+    expect(await page.evaluate(() => caches.keys())).toEqual([])
+    expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull()
+  } finally {
+    await stop()
+  }
+})
+
+test('storage eviction invalidates ready status even with an active worker', async ({ page }) => {
+  await page.goto('./#help')
+  await ready(page)
+  await page.locator('nav a[href="#compress"]').click()
+  await expect(page.locator('#pick')).toHaveText('Choose files')
+  expect(await page.evaluate(async () => {
+    const [key] = await caches.keys()
+    return (await caches.open(key)).delete('./codec.wasm')
+  })).toBe(true)
+  await page.locator('nav a[href="#help"]').click()
+  await expect(page.locator('#offline-status')).toContainText('unavailable')
+  await page.reload()
+  await expect(page.locator('#offline-status')).toContainText('unavailable')
 })
 
 test('browsers without a service worker can still create archives', async ({page}) => {
@@ -78,26 +151,8 @@ test('browsers without a service worker can still create archives', async ({page
 })
 
 test('an incomplete update is rejected and a complete update waits for the old tab', async ({page, context}) => {
-  // Isolate version changes on an ephemeral origin. Never modify the build on disk.
-  const site = new Map<string, Buffer>()
-  for (const name of [...files, 'sw.js']) site.set(name, await readFile('dist/TinyTitan/' + name))
-  const mime: Record<string,string> = {
-    '.js':'text/javascript', '.css':'text/css', '.html':'text/html', '.svg':'image/svg+xml',
-    '.webmanifest':'application/manifest+json', '.wasm':'application/wasm'
-  }
-  const server = createServer((req, res) => {
-    const file = req.url?.match(/^\/TinyTitan\/([\w.-]*)$/)?.[1]
-    const name = file === '' ? 'index.html' : file
-    if (!name || !site.has(name)) return res.writeHead(404).end()
-    res.writeHead(200, {'Content-Type': mime[extname(name)] || 'text/plain', 'Cache-Control':'no-cache'})
-    res.end(site.get(name))
-  })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
+  const { site, url, stop } = await serve()
   try {
-    const address = server.address()
-    if (!address || typeof address === 'string') throw Error('Missing test server address.')
-    const url = 'http://127.0.0.1:' + address.port + '/TinyTitan/'
     await page.goto(url + '#help')
     await ready(page)
     const original = await page.evaluate(() => caches.keys())
@@ -139,7 +194,6 @@ test('an incomplete update is rejected and a complete update waits for the old t
     expect(current).toHaveLength(1)
     expect(current).not.toEqual(original)
   } finally {
-    server.close()
-    server.closeAllConnections()
+    await stop()
   }
 })

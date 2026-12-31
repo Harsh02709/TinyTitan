@@ -9,9 +9,15 @@ The build writes a service worker scoped to the directory containing
 `index.html`. Its cache name includes that scope and a hash of the worker and
 the application assets. Installation downloads a fixed list of scripts, styles,
 images, HTML, manifest, third-party notice and WebAssembly. Each request has an
-integrity digest. A failed download or mismatched release leaves the previous
-installation in place. Files selected by the user and generated archives never
-enter this cache.
+integrity digest. After writing, the worker reads back each cache entry before
+accepting the installation. A failed download, missing file or mismatched
+release leaves the previous installation in place. Files selected by the user
+and generated archives never enter this cache.
+
+At startup and when you return to Help, the app asks the active worker to check
+its own cache again. If any file is missing, or if the worker cannot confirm
+availability, Help reports that the offline copy is unavailable. Reopen
+online. If that fails, finish your work, reset local app data and reload.
 
 An update waits until the previous version's tabs close. **Help** reports a
 waiting update. Finish current jobs, save results and close every TinyTitan tab
@@ -23,10 +29,11 @@ installation.
 ## Verify locally
 
 After the [README build steps](../README.md), run
-`npm run browser -- tests/offline.spec.ts`. The tests use Chromium with the
-production build under `/TinyTitan/`. They check offline hash navigation, ZIP
-and .harsh round trips, downloaded bytes, cache contents, reset, a mismatched
-asset and an update with a tab still open.
+`npm run browser -- tests/offline.spec.ts`. The tests use the
+production build under `/TinyTitan/`. They stop a temporary HTTP server,
+reload the site and compare downloaded bytes after ZIP and .harsh round trips.
+They also check the cache contents, a lost write, later eviction, reset,
+a mismatched asset and an update with a tab still open.
 
 ## Publish
 
