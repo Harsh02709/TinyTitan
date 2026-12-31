@@ -112,3 +112,10 @@ dd { font-weight:600; text-align:right }
   nav { flex-wrap:wrap; height:auto }
   nav a { font-size:13px; min-height:44px }
 }
+.note { font-size:14px; margin-top:16px }
+li bdi,dd,#error { min-width:0; overflow-wrap:anywhere }
+li button.square,li input[type=checkbox] { flex:none }
+@media(max-width:420px) {
+  .row .actions { width:100%; justify-content:space-between; gap:0 }
+  .actions button, .actions .button { max-width:100%; white-space:normal }
+}

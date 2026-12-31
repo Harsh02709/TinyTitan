@@ -37,3 +37,21 @@ export function demo(large = false): Source[] {
   const blob = new Blob(['TinyTitan • Sample text\nThe quick brown fox jumps over the lazy dog.\n'.repeat(large ? 150000 : 1024)])
   return [{ path: 'sample.txt', dir: false, blob: large ? blob.slice(0, 10000000) : blob }]
 }
+
+export async function folderInput(root: FileSystemDirectoryHandle, token: AbortSignal) {
+  const sources: Source[] = []
+  async function walk(handle: FileSystemHandle, path: string, depth: number) {
+    token.throwIfAborted()
+    if (sources.length >= 10000 || depth > 64) throw Error('Limit of 10,000 entries or 64 levels reached.')
+    const dir = handle.kind === 'directory'
+    const blob = dir ? new Blob() : await (handle as FileSystemFileHandle).getFile()
+    sources.push({ path, dir, blob })
+    if (dir) {
+      for await (const [name, child] of (handle as FileSystemDirectoryHandle).entries()) {
+        await walk(child, path + '/' + name, depth + 1)
+      }
+    }
+  }
+  await walk(root, root.name, 1)
+  return sources
+}

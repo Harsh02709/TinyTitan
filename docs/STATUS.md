@@ -1,6 +1,5 @@
 # Development status
 
-- ZIP32 Store/DEFLATE and .harsh v1 work in Chromium. Both compare every restored byte before download. The C++20 CLI supports v1, including the independent golden fixture.
-- Follow the README build sequence. Linux GCC 14 release and sanitizer CTests passed. Node 24 tested Python ZIP interchange and byte-identical native/WASM archives in all five shared presets. Chromium tested downloads, cancellation and corrupt archives at /TinyTitan/. Other browsers and Windows remain untested.
-- Next, add bounded disk output and directory extraction in `web/worker.ts` and `web/app.ts`. Downloads currently use up to 256 MiB of payload and restore individual files only.
-- GitHub Pages is disabled.
+- ZIP32 Store/DEFLATE and .harsh v1 support verified downloads, bounded disk jobs, selective restoration and tree ZIP export. See docs/DISK.md. The v1 layout and native CLI are unchanged.
+- Follow the README build sequence. Linux GCC 14 release CTests and Node 24 native/WASM and Python ZIP interchange passed. Chromium at /TinyTitan/ tested downloads, permission errors, interrupted work, damaged files and directory operations using real origin-private storage with a substituted picker. Native OS pickers and Windows remain untested.
+- Next, extend the benchmark in web/app.ts and web/worker.ts and prepare offline caching and Pages. The Pages URL returns HTTP 404.

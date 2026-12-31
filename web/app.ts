@@ -1,8 +1,9 @@
 // Made By Harsh Khatri (Harsh02709)
 import { checkName, validatePaths, type Source, type Preset } from './common'
+import { canStage, cleanTemporary, temporary } from './disk'
 import { icon } from './icons'
-import { drop, selected, demo } from './files'
-import { type Format, type Job, type Reply, type Stats, type Info, limit } from './jobs'
+import { drop, selected, demo, folderInput } from './files'
+import { type Format, type Job, type Reply, type Stats, type Info, limit, memoryLimit } from './jobs'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
 const input = (id: string) => $(id) as HTMLInputElement
@@ -12,7 +13,7 @@ type Route = typeof routes[number] | 'about'
 const titles = { compress: 'Compress files', extract: 'Extract files', benchmark: 'Benchmark', help: 'Help', about: 'About TinyTitan' }
 const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1)
 const bytes = (n: number) => {
-  const power = n ? Math.min(4, Math.floor(Math.log(n) / Math.log(1000))) : 0
+  const power = n ? Math.max(0, Math.min(4, Math.floor(Math.log(n) / Math.log(1000)))) : 0
   return (n / 1000 ** power).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ' + ['B','KB','MB','GB','TB'][power]
 }
 const ms = (n: number) => n < 1000 ? n.toFixed(1) + ' ms' : (n / 1000).toFixed(2) + ' s'
@@ -28,7 +29,25 @@ let format: Format = 'zip'
 let preset: Preset = 'balanced'
 let worker: Worker | undefined
 let scan: AbortController | undefined
+type Picker = (options: {mode: 'read' | 'readwrite'}) => Promise<FileSystemDirectoryHandle>
+const picker = (window as Window & { showDirectoryPicker?: Picker }).showDirectoryPicker?.bind(window)
+const canSave = picker && canStage()
+let staging: Awaited<ReturnType<typeof temporary>> | undefined
+let pendingFolder = ''
 let page = 0
+void cleanTemporary().catch(() => {})
+function stop() {
+  worker?.terminate()
+  worker = undefined
+  scan?.abort()
+  scan = undefined
+  const temp = staging
+  staging = undefined
+  void temp?.remove().catch(() => {})
+  const warning = pendingFolder ? ' The new folder ' + pendingFolder + ' may be incomplete. Discard it if present.' : ''
+  pendingFolder = ''
+  return warning
+}
 let urls: string[] = []
 const revoke = () => { urls.forEach(url => URL.revokeObjectURL(url)); urls = [] }
 const privacy = `<aside>${icon('shield')} <span>Processed locally. Your files never leave your device.</span></aside>`
@@ -57,10 +76,7 @@ function fail(error: unknown) {
 }
 function clear() {
   revoke()
-  worker?.terminate()
-  worker = undefined
-  scan?.abort()
-  scan = undefined
+  const warning = stop()
   files = []
   archive = undefined
   items = []
@@ -69,6 +85,7 @@ function clear() {
   name = 'archive'
   format = 'zip'
   preset = 'balanced'
+  return warning
 }
 
 function choose() {
@@ -112,7 +129,10 @@ function selection() {
     <div class="actions"><button class="link" id="pick">Add files</button><button class="link" id="directory">Add folder</button><button class="link" id="reset">Clear</button></div></div>
     ${list(files.map(withSize), 'add')}
     <div class="fields"><label>Archive name<input id="name" value="${escape(name)}" maxlength="245"></label><label>Format<select id="format"><option value="zip">ZIP</option><option value="harsh" ${format === 'harsh' ? 'selected' : ''}>.harsh</option></select></label>${options()}</div>
-    <p id="hint"></p><button id="pack" class="primary">Compress ${icon('arrow')}</button>
+    <p id="hint"></p>
+    <div class="actions"><button id="pack" class="primary" ${total > memoryLimit ? 'disabled' : ''}>Compress ${icon('arrow')}</button>
+      ${canSave ? '<button id="save-disk">' + icon('folder') + 'Compress to folder</button>' : ''}</div>
+    <p class="note">Downloads up to 256 MiB. ${canSave ? 'For larger jobs, use a new subfolder at a destination you choose. This needs temporary disk space.' : 'For larger jobs, try a current desktop Chromium browser or split the selection.'}</p>
     </section>${privacy}`)
   hint()
 }
@@ -123,12 +143,23 @@ function hint() {
 function inspect() {
   show(`<section><div class="row"><strong>${escape(archive!.name)} · ${format.toUpperCase()}</strong>${again}</div>
     <div class="row"><span id="count"></span><button class="link" id="toggle">Toggle all</button></div>
-    ${list(items,'select')}<button id="unpack" class="primary">Extract selected ${icon('arrow')}</button></section>`)
+    ${list(items,'select')}
+    <div class="actions">${picker ? '<button id="restore-disk" class="primary">' + icon('folder') + 'Restore to folder</button>' : ''}
+    <button id="unpack" class="${picker ? '' : 'primary'}">Extract selected ${icon('arrow')}</button>
+    <button id="restore-zip">Save tree as ZIP</button></div>
+    <p class="note" id="restore-note"></p></section>`)
   updateCount()
 }
 function updateCount() {
-  $('#count').textContent = chosen.size + ' selected · ' + bytes(items.reduce((s,i) => s + (chosen.has(i.path) ? i.size : 0), 0))
-  input('#unpack').disabled = !chosen.size
+  const current = items.filter(item => chosen.has(item.path))
+  const size = current.reduce((s,i) => s + i.size, 0)
+  $('#count').textContent = chosen.size + ' selected · ' + bytes(size)
+  input('#unpack').disabled = size > memoryLimit || !current.some(i => !i.dir)
+  input('#restore-zip').disabled = !chosen.size || size > memoryLimit
+  if (picker) input('#restore-disk').disabled = !chosen.size
+  $('#restore-note').textContent = (picker ? 'Restore creates a new subfolder. ' : '') +
+    (size > memoryLimit ? 'Over the download limit. Select fewer items or restore to a folder in desktop Chromium.' :
+    'Extract selected gives individual downloads. Save tree as ZIP keeps folders, including empty ones.')
 }
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
@@ -157,30 +188,39 @@ function result(data: Reply) {
       chosen = new Set(items.map(i => i.path))
       inspect()
       break
+    case 'saved':
+      show(`<section>${data.stats ? stats(data.stats) : '<h2 class="verified">' + icon('check') + 'CRC-32 passed</h2>'}
+        <p>Saved and checked in <strong>${escape(data.folder)}</strong> in your chosen folder.</p>${again}</section>`)
+      break
     case 'packed':
+      if (route === 'benchmark') return show(`<section>${stats(data.stats)}${again}</section>`)
       packed = new File([data.archive], name + '.' + format)
       show(`<section>${stats(data.stats)}<div class="actions">${download(packed,packed.name)}<button id="open">Inspect archive</button>${again}</div></section>`)
       break
     case 'restored':
       revoke()
+      if (data.zip) {
+        show(`<section><h2 class="verified">${icon('check')} CRC-32 passed</h2><p>Selected paths preserved in a verified ZIP.</p><div class="actions">${download(data.zip,'restored.zip')}${again}</div></section>`)
+        break
+      }
       restored = data.files
       if (page * 50 >= restored.length) page = 0
       show(`<section><div class="row"><h2 class="verified">${icon('check')} CRC-32 passed</h2>${again}</div>
         <p>Download files individually. Browser downloads use the filename only.</p>${list(restored.map(withSize),'save')}</section>`)
       break
-    case 'score':
-      show(`<section>${stats(data.stats)}${again}</section>`)
-      break
   }
 }
 function busy() {
   revoke()
-  show(`<section aria-live="polite"><h2 id="stage">Scanning</h2><progress></progress><p id="meter"></p><button id="cancel">Cancel</button></section>`)
+  show(`<section aria-live="polite"><h2 id="stage">Scanning</h2><progress aria-labelledby="stage"></progress><p id="meter"></p><button id="cancel">Cancel</button></section>`)
 }
 function run(job: Job) {
   busy()
+  try { startWorker(job) } catch { cancel('Unable to start this job. Reload or try fewer files.') }
+}
+function startWorker(job: Job) {
   const w = worker = new Worker('./worker.js', { type: 'module' })
-  w.onerror = e => { e.preventDefault(); cancel('Worker stopped. Try a smaller input or reload the page.') }
+  w.onerror = e => { e.preventDefault(); if (worker === w) cancel('Worker stopped. Try a smaller input or reload the page.') }
   w.onmessage = ({ data }: MessageEvent<Reply>) => {
     if (worker !== w) return
     if (data.kind === 'progress') {
@@ -191,20 +231,61 @@ function run(job: Job) {
       $('#meter').textContent = data.total ? bytes(data.bytes) + ' of ' + bytes(data.total) + ' · ' + rate(data.bytes, data.ms) : ''
       return
     }
-    w.terminate()
-    worker = undefined
+    const warning = stop()
+    if (data.kind === 'error') data.message += warning
     result(data)
   }
   w.postMessage(job)
 }
 function cancel(message: string) {
-  worker?.terminate()
-  worker = undefined
-  scan?.abort()
-  scan = undefined
+  const warning = stop()
   render()
-  fail(message)
+  fail(message + warning)
 }
+
+function checkedName() {
+  if (!name.trim()) throw Error('Enter an archive name.')
+  const full = name + '.' + format
+  checkName(full)
+  return full
+}
+
+async function chooseDirectory(action: 'input' | 'pack' | 'unpack') {
+  if (!picker) return
+  const controller = scan = new AbortController()
+  const {signal} = controller
+  try {
+    const picked = picker({mode:action === 'input' ? 'read' : 'readwrite'})
+    busy()
+    $('#stage').textContent = 'Choose a folder'
+    const parent = await picked
+    signal.throwIfAborted()
+    if (action === 'input') {
+      $('#stage').textContent = 'Reading folder'
+      const sources = await folderInput(parent, signal)
+      signal.throwIfAborted()
+      add(sources)
+    } else {
+      const folder = 'TinyTitan-' + crypto.randomUUID().slice(0, 12)
+      if (action === 'pack') {
+        const temp = await temporary()
+        if (signal.aborted) return await temp.remove()
+        staging = temp
+        pendingFolder = folder
+        run({ kind:'pack', files, preset, format, disk:{parent, folder, name:checkedName(), temp:temp.file} })
+      } else {
+        pendingFolder = folder
+        run({ kind:'unpack', archive:archive!, selected:items.filter(i => chosen.has(i.path)), disk:{parent, folder} })
+      }
+    }
+    scan = undefined
+  } catch (error) {
+    if (!signal.aborted) cancel(error instanceof DOMException ?
+      error.name === 'AbortError' ? 'Folder selection cancelled.' : 'Cannot access this folder or temporary storage. Check permissions or use a download.' :
+      error instanceof Error ? error.message : 'Unable to access the folder.')
+  }
+}
+
 function render() {
   revoke()
   restored = undefined
@@ -220,7 +301,8 @@ function render() {
   show(route === 'help' ? `<section>
     <h2>How do I share an archive?</h2><p>Use ZIP for built-in desktop and phone extractors. Choose Store to skip compression. Fast, Balanced and Maximum vary the search effort. Ultra compares multiple streams. Automatic samples the file.</p>
     <h2>What opens .harsh?</h2><p>Choose Extract here or use the TinyTitan native CLI. This format uses independent blocks with run-length or LZ77 compression, optionally with Huffman codes. Standard ZIP tools cannot open it.</p>
-    <h2>Do files get uploaded?</h2><p>No. Your browser downloads the tools and processes your data locally. Use a current browser with DEFLATE support. Downloads are limited to 256 MiB. Drop a folder to include empty subfolders. Folder inputs can omit them.</p>
+    <h2>Do files get uploaded?</h2><p>No. Your browser downloads the tools and processes your data locally. Use a current browser with DEFLATE support. Downloads are limited to 256 MiB. Drop a folder to include empty subfolders. Basic folder inputs can omit them.</p>
+    <h2>How do I keep folders?</h2><p>Use Restore to folder in supported desktop browsers, or Save tree as ZIP. Folder jobs accept up to 4 GiB of input or restored data. ZIP32 has a separate limit below 4 GiB for the complete archive. Allow space for a temporary archive and the saved copy. Check a destination for incomplete output after an interruption.</p>
     <h2>Why did it grow?</h2><p>Photos, video and other compressed files often have little repetition left. Every archive also needs names and headers.</p>
     <h2>Can I recover damaged files?</h2><p>Try the original copy. Encrypted, ZIP64 and damaged archives are unsupported. CRC-32 detects accidental damage, not tampering. Test a backup by extracting it and comparing all bytes before retiring the original.</p></section>` :
     `<section><h2>Local archive tools</h2><p>TinyTitan creates, checks and restores lossless archives in your browser. No account or server processing is required.</p><a href="./fflate.txt">fflate license</a></section>`)
@@ -277,7 +359,10 @@ screen.onclick = e => {
         input('#files').multiple = route === 'compress'
         input('#files').click()
         break
-      case 'directory': input('#folder').click(); break
+      case 'directory':
+        if (picker) void chooseDirectory('input')
+        else input('#folder').click()
+        break
       case 'sample': add(demo()); break
       case 'next': case 'prev':
         page += b.id === 'next' ? 1 : -1
@@ -287,14 +372,21 @@ screen.onclick = e => {
       case 'reset': clear(); render(); break
       case 'cancel': cancel('Cancelled. Originals are unchanged.'); break
       case 'pack': case 'bench':
-        if (b.id === 'pack') checkName(name + '.' + format)
-        if (!name.trim()) throw Error('Enter an archive name.')
-        run({ kind:b.id, files: files.length ? files : demo(true), preset, format })
+        if (b.id === 'pack') checkedName()
+        run({ kind:'pack', files: files.length ? files : demo(true), preset, format })
+        break
+      case 'save-disk':
+        checkedName()
+        limit(files.reduce((n,f) => n + f.blob.size, 0), true)
+        void chooseDirectory('pack')
         break
       case 'toggle': chosen = chosen.size === items.length ? new Set() : new Set(items.map(i => i.path)); inspect(); break
-      case 'unpack':
-        limit(items.reduce((s,i) => s + (chosen.has(i.path) ? i.size : 0), 0))
-        run({ kind:'unpack', archive:archive!, paths:[...chosen] })
+      case 'unpack': case 'restore-disk': case 'restore-zip': {
+        const selected = items.filter(i => chosen.has(i.path))
+        limit(selected.reduce((s,i) => s + i.size, 0), b.id === 'restore-disk')
+        if (b.id === 'restore-disk') void chooseDirectory('unpack')
+        else run({ kind:'unpack', archive:archive!, selected, zip:b.id === 'restore-zip' })
+      }
         break
       case 'open': location.hash = 'extract'; break
     }
@@ -325,10 +417,12 @@ function navigate() {
     else a.removeAttribute('aria-current')
   })
   const file = route === 'extract' ? packed : undefined
-  clear()
+  const interrupted = clear()
   render()
+  if (interrupted) fail('Cancelled.' + interrupted)
   if (file) add([{path:file.name,dir:false,blob:file}])
   window.scrollTo(0,0)
 }
+window.addEventListener('pagehide', () => { if (worker || scan) cancel('Cancelled. Originals are unchanged.') })
 window.onhashchange = navigate
 navigate()

@@ -37,5 +37,7 @@ See [ZIP support](docs/ZIP.md) for the byte layout, supported methods, presets
 and limits. Use a browser with raw DEFLATE streams. Downloads are limited to
 256 MiB. Directory drops preserve empty folders. The standard folder input can
 omit them. Individual downloads keep the basename only.
+Use **Restore to folder** or **Save tree as ZIP** for folders. See
+[browser disk output](docs/DISK.md) for limits and recovery.
 
 Made By Harsh Khatri ([Harsh02709](https://github.com/Harsh02709))

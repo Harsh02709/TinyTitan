@@ -1,115 +1,112 @@
 // Made By Harsh Khatri (Harsh02709)
-import { readHarsh, writeHarsh } from './harsh'
-import { readZip, writeZip } from './zip'
-import { validatePaths, type Entry, type Source } from './common'
+import { checkName, crc32, type Source } from './common'
+import { newTree, toFile, type Destination } from './disk'
 import { limit, type Job, type Reply } from './jobs'
+import { buffer, index, meter, roundTrip, send } from './roundtrip'
 
-const send = (message: Reply) => self.postMessage(message)
-const clock = () => performance.now()
-
-function meter(stage: string, total: number) {
-  const start = clock()
-  let bytes = 0, last = -Infinity
-  function update(delta: number) {
-    bytes += delta
-    const now = clock()
-    if (now - last < 75 && bytes !== total) return
-    last = now
-    send({ kind: 'progress', bytes, total, ms: now - start, stage })
+async function* slices(blob: Blob) {
+  const block = 1 << 20
+  for (let pos = 0; pos < blob.size; pos += block) {
+    const piece = new Uint8Array(await blob.slice(pos, pos + block).arrayBuffer())
+    if (piece.length !== Math.min(block, blob.size - pos)) throw Error('Could not read the entire file.')
+    yield piece
   }
-  update(0)
-  return update
 }
 
-async function index(archive: Blob) {
-  const magic = new Uint8Array(await archive.slice(0, 6).arrayBuffer())
-  const harsh = [72,65,82,83,72,26].every((byte,i) => magic[i] === byte)
-  const entries = await (harsh ? readHarsh : readZip)(archive)
-  validatePaths(entries)
-  return { entries, harsh }
-}
-
-async function verify(entries: Entry[], files: Source[], total: number) {
-  const progress = meter('Verifying bytes', total)
-  if (entries.length !== files.length) throw Error('The archive is missing entries.')
-  let compare = 0
-  for (const [i, entry] of entries.entries()) {
-    const { path, dir, blob } = files[i]
-    if (entry.path !== path || entry.dir !== dir || entry.size !== blob.size) throw Error('Archive metadata mismatch.')
-    let pos = 0
-    for await (const chunk of entry.read()) {
-      const t = clock()
-      const raw = new Uint8Array(await blob.slice(pos, pos + chunk.length).arrayBuffer())
-      if (raw.length !== chunk.length) throw Error('Source length changed.')
-      for (let j = 0; j < raw.length; j++) {
-        if (raw[j] !== chunk[j]) throw Error('Verification failed. The archive differs from the source.')
-      }
-      pos += raw.length
-      compare += clock() - t
-      progress(raw.length)
+async function saveArchive(disk: Destination & { name: string }, archive: Blob) {
+  checkName(disk.name)
+  const progress = meter('Saving archive', archive.size)
+  const tree = await newTree(disk)
+  const saved = await toFile(await tree.file(disk.name), async write => {
+    for await (const bytes of slices(archive)) {
+      await write(bytes)
+      progress(bytes.length)
     }
-    if (pos !== blob.size) throw Error('Restored size mismatch.')
-  }
-  return compare
-}
-
-function buffer() {
-  let size = 0
-  const parts: BlobPart[] = []
-  return {
-    async write(data: Uint8Array) {
-      limit(size += data.length)
-      parts.push(data.slice())
-    },
-    finish: () => new Blob(parts)
+  })
+  const verify = meter('Checking saved archive', archive.size)
+  if (saved.size !== archive.size) throw Error('Incomplete output.')
+  let offset = 0
+  for await (const bytes of slices(saved)) {
+    const original = new Uint8Array(await archive.slice(offset, offset + bytes.length).arrayBuffer())
+    if (bytes.length !== original.length || bytes.some((b,i) => b !== original[i])) throw Error('Saved archive differs from verified data.')
+    offset += bytes.length
+    verify(bytes.length)
   }
 }
 
 async function run(job: Job): Promise<Reply> {
-  const start = clock()
-  if (job.kind === 'scan' || job.kind === 'unpack') {
-    meter('Reading directory', 0)
-    const {entries, harsh} = await index(job.archive)
-    if (job.kind === 'scan') return {
+  const start = performance.now()
+  if (job.kind === 'pack') {
+    const { files, format, preset, disk } = job
+    limit(files.reduce((n, f) => n + f.blob.size, 0), !!disk)
+    const packed = await roundTrip(files, preset, format, disk?.temp)
+    if (!disk) return { kind:'packed', ...packed }
+    await saveArchive(disk, packed.archive)
+    packed.stats.total = performance.now() - start
+    return { kind:'saved', folder:disk.folder, stats:packed.stats }
+  }
+
+  meter('Reading directory', 0)
+  const {entries, harsh} = await index(job.archive)
+  if (job.kind === 'scan') {
+    if (!entries.length) throw Error('This archive is empty. Choose another file.')
+    return {
       kind: 'index', format: harsh ? 'harsh' : 'zip',
       entries: entries.map(({ path, size, dir, crc }) => ({ path, size, dir, crc }))
     }
-    const paths = new Set(job.paths)
-    const chosen = entries.filter(e => paths.has(e.path))
-    if (chosen.length !== paths.size) throw Error('The archive changed. Select it again.')
-    const size = chosen.reduce((sum, e) => sum + e.size, 0)
-    limit(size)
-    const progress = meter('Extracting and checking CRC', size)
-    const files: Source[] = []
-    for (const e of chosen) {
-      const out = buffer()
-      for await (const chunk of e.read()) {
-        await out.write(chunk)
-        progress(chunk.length)
-      }
-      files.push({ path: e.path, dir: e.dir, blob: out.finish() })
-    }
-    return { kind: 'restored', files }
   }
-
-  const { files, preset } = job
-  const input = files.reduce((sum, f) => sum + f.blob.size, 0)
-  limit(input)
-  const out = buffer()
-  const methods = new Set<string>()
-  await (job.format === 'harsh' ? writeHarsh : writeZip)(files, preset, out.write, meter('Compressing', input), m => methods.add(m))
-  meter('Writing archive', 0)
-  const archive = out.finish()
-  const packed = clock()
-  const compare = await verify((await index(archive)).entries, files, input)
-  const end = clock()
-  const stats = { input, output: archive.size, total: end - start, pack: packed - start,
-    unpack: end - packed - compare, compare, methods: [...methods] }
-  return job.kind === 'bench' ? { kind: 'score', stats } : { kind: 'packed', archive, stats }
+  const expected = new Map(job.selected.map(item => [item.path, item]))
+  const chosen = entries.filter(e => expected.has(e.path))
+  if (!chosen.length || chosen.length !== job.selected.length || chosen.some(e => {
+    const old = expected.get(e.path)!
+    return e.size !== old.size || e.crc !== old.crc || e.dir !== old.dir
+  })) throw Error('The archive changed. Select it again.')
+  const size = chosen.reduce((sum, e) => sum + e.size, 0)
+  limit(size, !!job.disk)
+  const progress = meter('Extracting and checking CRC', size)
+  const files: Source[] = []
+  // Check every selected payload before creating anything at the destination.
+  // For a disk restore, a second bounded pass avoids staging a whole tree.
+  for (const entry of chosen) {
+    const out = job.disk ? null : buffer()
+    for await (const chunk of entry.read()) {
+      if (out) await out.write(chunk)
+      progress(chunk.length)
+    }
+    if (out) files.push({ path:entry.path, dir:entry.dir, blob:out.finish() })
+  }
+  if (!job.disk) {
+    const zip = job.zip ? (await roundTrip(files, 'store', 'zip')).archive : undefined
+    return { kind:'restored', files:zip ? [] : files, zip }
+  }
+  const tree = await newTree(job.disk)
+  const saving = meter('Writing and checking saved files', 2 * size)
+  for (const entry of chosen) {
+    if (entry.dir) {
+      await tree.directory(entry.path)
+      continue
+    }
+    const saved = await toFile(await tree.file(entry.path), async write => {
+      for await (const chunk of entry.read()) {
+        await write(chunk)
+        saving(chunk.length)
+      }
+    })
+    let crc = 0
+    if (saved.size !== entry.size) throw Error('Incomplete output.')
+    for await (const bytes of slices(saved)) {
+      crc = crc32(bytes, crc)
+      saving(bytes.length)
+    }
+    if (crc !== entry.crc) throw Error('Saved file failed its CRC-32 check.')
+  }
+  return { kind:'saved', folder:job.disk.folder }
 }
 
 self.onmessage = ({ data }: MessageEvent<Job>) => {
   run(data).then(send).catch(error => {
-    send({ kind: 'error', message: error instanceof Error ? error.message : 'Archive operation failed.' })
+    const message = error instanceof DOMException ? 'Could not read or write files. Check access, free space and browser storage.' :
+      error instanceof Error ? error.message : 'Archive operation failed.'
+    send({ kind:'error', message })
   })
 }

@@ -1,11 +1,13 @@
 import type { Entry, Preset, Source } from './common'
+import type { Destination } from './disk'
 
 export type Info = Omit<Entry, 'read'>
 export type Format = 'zip' | 'harsh'
 export type Job =
-  | { kind: 'pack' | 'bench'; files: Source[]; preset: Preset; format: Format }
+  | { kind: 'pack'; files: Source[]; preset: Preset; format: Format;
+      disk?: Destination & { name: string; temp: FileSystemFileHandle } }
   | { kind: 'scan'; archive: Blob }
-  | { kind: 'unpack'; archive: Blob; paths: string[] }
+  | { kind: 'unpack'; archive: Blob; selected: Info[]; disk?: Destination; zip?: boolean }
 
 export type Stats = {
   input: number; output: number; total: number
@@ -16,10 +18,15 @@ export type Reply =
   | { kind: 'progress'; stage: string; bytes: number; total: number; ms: number }
   | { kind: 'index'; entries: Info[]; format: Format }
   | { kind: 'packed'; archive: Blob; stats: Stats }
-  | { kind: 'restored'; files: Source[] }
-  | { kind: 'score'; stats: Stats }
+  | { kind: 'restored'; files: Source[]; zip?: Blob }
+  | { kind: 'saved'; folder: string; stats?: Stats }
 
 export const memoryLimit = 256 * 1024 * 1024
-export function limit(size: number) {
-  if (size > memoryLimit) throw Error('This download exceeds the 256 MiB memory limit. Try smaller groups or fewer items.')
+export const diskLimit = 4 * 1024 ** 3
+export function limit(size: number, disk = false) {
+  if (!Number.isSafeInteger(size) || size < 0) throw Error('Unsupported job size.')
+  if (size > (disk ? diskLimit : memoryLimit)) {
+    throw Error(disk ? 'Disk jobs support up to 4 GiB. Select fewer items.' :
+      'This download exceeds 256 MiB. Use a folder destination if available or select fewer items.')
+  }
 }
