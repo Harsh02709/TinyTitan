@@ -2,12 +2,12 @@
 // Only the manifest names snapshots. A chunk can contain bytes, never references.
 import { crc32, validatePaths, type Entry, type Source } from './common'
 import { readHarsh, writeHarsh } from './harsh'
+import { backupEntryLimit as maxEntries } from './jobs'
 
 const chunkSize = 64 * 1024
 const maxLogical = 64 * 1024 * 1024
 const maxIndex = 2 * 1024 * 1024
 const maxArchive = 68 * 1024 * 1024
-const maxEntries = 4096
 const maxVersions = 32
 const maxChunks = maxEntries + maxLogical / chunkSize
 const manifestName = 'backup.txt'

@@ -27,6 +27,7 @@ export type Reply =
 
 export const memoryLimit = 256 * 1024 * 1024
 export const diskLimit = 4 * 1024 ** 3
+export const backupEntryLimit = 4096
 export function limit(size: number, disk = false) {
   if (!Number.isSafeInteger(size) || size < 0) throw Error('Unsupported job size.')
   if (size > (disk ? diskLimit : memoryLimit)) {

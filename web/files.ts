@@ -4,13 +4,24 @@ export function selected(files: FileList): Source[] {
   return Array.from(files, blob => ({ path: blob.webkitRelativePath || blob.name, dir: false, blob }))
 }
 
-export async function drop(data: DataTransfer, token: AbortSignal) {
+function checkScan(count: number, depth: number, remaining: number) {
+  if (depth > 64) throw Error('Folder nesting exceeds 64 levels.')
+  if (count > remaining) throw Error('Too many items. This selection can include up to ' +
+    remaining.toLocaleString('en-US') + ' files and folders.')
+}
+
+export async function drop(data: DataTransfer, token: AbortSignal, remaining = 10000) {
+  token.throwIfAborted()
+  checkScan(data.items.length, 1, remaining)
   const roots = Array.from(data.items, i => i.webkitGetAsEntry?.())
-  if (!roots.length || roots.every(e => !e)) return selected(data.files)
+  if (!roots.length || roots.every(e => !e)) {
+    checkScan(data.files.length, 1, remaining)
+    return selected(data.files)
+  }
   const files: Source[] = []
   async function walk(e: FileSystemEntry, prefix: string, depth: number) {
     token.throwIfAborted()
-    if (files.length >= 10000 || depth > 64) throw Error('Limit of 10,000 entries or 64 levels reached.')
+    checkScan(files.length + 1, depth, remaining)
     const path = prefix + e.name
     if (e.isFile) {
       const blob = await new Promise<File>((ok, fail) => (e as FileSystemFileEntry).file(ok, fail))
@@ -38,11 +49,11 @@ export function demo(): Source[] {
   return [{ path: 'sample.txt', dir: false, blob }]
 }
 
-export async function folderInput(root: FileSystemDirectoryHandle, token: AbortSignal) {
+export async function folderInput(root: FileSystemDirectoryHandle, token: AbortSignal, remaining = 10000) {
   const sources: Source[] = []
   async function walk(handle: FileSystemHandle, path: string, depth: number) {
     token.throwIfAborted()
-    if (sources.length >= 10000 || depth > 64) throw Error('Limit of 10,000 entries or 64 levels reached.')
+    checkScan(sources.length + 1, depth, remaining)
     const dir = handle.kind === 'directory'
     const blob = dir ? new Blob() : await (handle as FileSystemFileHandle).getFile()
     sources.push({ path, dir, blob })

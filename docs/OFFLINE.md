@@ -32,8 +32,10 @@ After the [README build steps](../README.md), run
 `npm run browser -- tests/offline.spec.ts`. The tests use the
 production build under `/TinyTitan/`. They stop a temporary HTTP server,
 reload the site and compare downloaded bytes after ZIP and .harsh round trips.
-They also check the cache contents, a lost write, later eviction, reset,
-a mismatched asset and an update with a tab still open.
+They also create, download and reopen a versioned backup offline, restore
+one changed file and check the downloaded ZIP with a separate reader. Other
+cases cover cache contents, a lost write, eviction, reset, a mismatched asset
+and an update with a tab still open.
 
 ## Publish
 

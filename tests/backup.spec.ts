@@ -63,7 +63,10 @@ test('compare adjacent versions, filter changes and restore just the selected it
   await page.locator('#backup-sample').click()
   const backup = await save(page, 'Download backup')
   await page.locator('nav [href="#extract"]').click()
-  await page.locator('#files').setInputFiles({ name:'snapshot.bin', mimeType:'', buffer:backup })
+  // The hidden input also exists before the hash change mounts Extract.
+  const choosing = page.waitForEvent('filechooser')
+  await page.getByRole('button', {name:'Choose archive'}).click()
+  await (await choosing).setFiles({ name:'snapshot.bin', mimeType:'', buffer:backup })
   await page.locator('#view-versions').click()
   const filter = page.locator('#snapshot-filter')
   await expect(filter).toContainText('Changed (1)')
@@ -160,4 +163,60 @@ test('a cached page cancels work but retains the last verified snapshot and sele
   await page.locator('#backup-restore').click()
   const files = await readZip(new Blob([await save(page, 'Download ZIP')]))
   expect(files.map(f => f.path)).toEqual(['game/rules.txt'])
+})
+
+test('read-only folder backup keeps empty directories and the original copy after cancellation', async ({page}) => {
+  await page.addInitScript(() => {
+    let attempt = 0
+    Object.defineProperty(window, 'showDirectoryPicker', { value:async ({mode}: {mode:string}) => {
+      if (mode !== 'read') throw new DOMException('Unexpected write request', 'NotAllowedError')
+      const current = ++attempt
+      if (current === 2) await new Promise<void>(resolve => {
+        window.addEventListener('finish-picker', () => resolve(), {once:true})
+      })
+      if (current === 3) throw new DOMException('User cancelled', 'AbortError')
+      return (await navigator.storage.getDirectory()).getDirectoryHandle('demo')
+    }})
+  })
+  await page.goto('./#backup')
+  await page.evaluate(async () => {
+    const demo = await (await navigator.storage.getDirectory()).getDirectoryHandle('demo', {create:true})
+    const child = await demo.getDirectoryHandle('खेल', {create:true})
+    await child.getDirectoryHandle('empty', {create:true})
+    const writer = await (await child.getFileHandle('🌏.txt', {create:true})).createWritable()
+    await writer.write('sample')
+    await writer.close()
+  })
+  await page.locator('#backup-folder').click()
+  await expect(page.locator('#snapshot-count')).toHaveText('4 of 4 selected · 6 B')
+  const original = await save(page, 'Download backup')
+  await page.locator('#backup-folder').click()
+  await page.locator('#backup-cancel').click()
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-picker')))
+  await expect(page.getByRole('alert')).toContainText('Cancelled')
+  await page.locator('#backup-folder').click()
+  await expect(page.getByRole('alert')).toContainText('Folder selection cancelled')
+  expect((await save(page, 'Download backup')).equals(original)).toBe(true)
+  await page.locator('#backup-reset').click()
+  await page.locator('#backup-source').setInputFiles({name:'project.ttbackup', mimeType:'', buffer:original})
+  await page.locator('#backup-restore').click()
+  const files = await readZip(new Blob([await save(page, 'Download ZIP')]))
+  expect(files.map(f => [f.path, f.dir]).sort()).toEqual([
+    ['demo', true], ['demo/खेल', true], ['demo/खेल/empty', true], ['demo/खेल/🌏.txt', false],
+  ])
+  const parts = []
+  for await (const piece of files.find(f => !f.dir)!.read()) parts.push(piece)
+  expect(Buffer.concat(parts).toString()).toBe('sample')
+})
+
+test('basic folder input offers a ZIP when the directory picker is absent', async ({page}) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'showDirectoryPicker', {value:undefined}))
+  await page.goto('./#backup')
+  const opening = page.waitForEvent('filechooser')
+  await page.locator('#backup-folder').click()
+  const picker = await opening
+  expect(await picker.element().getAttribute('webkitdirectory')).not.toBeNull()
+  await page.locator('#backup-sample').click()
+  await expect(page.locator('#backup-restore')).toBeVisible()
+  await expect(page.locator('#backup-disk')).toHaveCount(0)
 })

@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { extname } from 'node:path'
+import { unzipSync } from 'fflate'
 
 const files = ['index.html', 'manifest.webmanifest', 'app.js', 'style.css', 'worker.js', 'codec.wasm', 'fflate.txt', 'icon.svg', 'box.svg']
 
@@ -137,6 +138,38 @@ test('storage eviction invalidates ready status even with an active worker', asy
   await expect(page.locator('#offline-status')).toContainText('unavailable')
   await page.reload()
   await expect(page.locator('#offline-status')).toContainText('unavailable')
+})
+
+test('offline backup survives a download and reopen with a selective restore', async ({page}) => {
+  const { url, stop } = await serve()
+  try {
+    await page.goto(url + '#help')
+    await ready(page)
+  } finally {
+    await stop()
+  }
+  await page.reload()
+  await page.locator('a[href="#backup"]').click()
+  await page.locator('#backup-sample').click()
+  const saved = page.waitForEvent('download')
+  await page.getByRole('link', {name:'Download backup'}).click()
+  const buffer = await readFile(await (await saved).path())
+  await page.reload()
+  await page.locator('#backup-source').setInputFiles({name:'offline.ttbackup', mimeType:'', buffer})
+  await page.locator('#backup-select').selectOption('1')
+  await page.locator('#snapshot-filter').selectOption('changed')
+  await page.locator('#snapshot-only').click()
+  await page.locator('#backup-restore').click()
+  const restored = page.waitForEvent('download')
+  await page.getByRole('link', {name:'Download ZIP'}).click()
+  const zip = unzipSync(await readFile(await (await restored).path()))
+  expect(Object.keys(zip)).toEqual(['game/rules.txt'])
+  expect(Buffer.from(zip['game/rules.txt']).toString()).toBe('Laps 3\n')
+  const cached = await page.evaluate(async () => {
+    const [key] = await caches.keys()
+    return (await (await caches.open(key)).keys()).map(req => req.url)
+  })
+  expect(cached.sort()).toEqual(files.map(name => new URL(name, url).href).sort())
 })
 
 test('browsers without a service worker can still create archives', async ({page}) => {

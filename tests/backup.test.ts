@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { appendVersion, createBackup, inspectBackup, restoreVersion, sampleBuilds } from '../web/backup-format'
 import { crc32, type Source } from '../web/common'
+import { folderInput, drop } from '../web/files'
 import { writeHarsh } from '../web/harsh'
 
 const original = globalThis.fetch
@@ -13,6 +14,23 @@ globalThis.fetch = async url => {
 after(() => { globalThis.fetch = original })
 
 const source = (path: string, bytes: string | Uint8Array, dir = false) => ({ path, blob: new Blob([bytes]), dir })
+
+test('folder scans stop before opening files over the remaining entry limit or after cancellation', async () => {
+  const controller = new AbortController()
+  let opened = 0
+  const child = { kind:'file', async getFile() { opened++; return new Blob(['data']) } }
+  const root = {
+    kind:'directory', name:'demo',
+    async *entries() { yield ['a', child]; yield ['b', child] },
+  } as unknown as FileSystemDirectoryHandle
+  await assert.rejects(folderInput(root, controller.signal, 2), /Too many items/)
+  assert.equal(opened, 1)
+  await assert.rejects(drop({items:[], files:[{},{}]} as unknown as DataTransfer, controller.signal, 1), /Too many items/)
+  controller.abort()
+  await assert.rejects(folderInput(root, controller.signal), {name:'AbortError'})
+  assert.equal(opened, 1)
+})
+
 async function checkVersion(archive: Blob, n: number, files: Source[], paths?: string[]) {
   const restored = await restoreVersion(archive, n, undefined, paths)
   assert.equal(restored.length, files.length)

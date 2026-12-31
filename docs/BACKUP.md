@@ -38,8 +38,12 @@ to a shared chunk can affect multiple versions.
 
 Expand **Storage** to compare sharing, compression and separate archives.
 
-Relative paths, explicit directories and file contents survive. The basic
-folder input can omit empty directories. Drop a directory to include them.
+Relative paths, explicit directories and file contents survive. Where the
+browser supports directory handles, **Add folder** requests read-only
+access and includes empty directories. Cancelling the picker or stopping a
+scan leaves the last verified backup available for download. On browsers
+with a basic folder input, empty directories may be omitted. Drop a folder
+from a desktop file manager to include them when directory drops are supported.
 Timestamps, permissions, links and ownership are omitted. This browser
 workflow holds bounded data in memory and supports 32 versions, 4,096 total
 items and 64 MiB of logical file data across all versions. Actual working
