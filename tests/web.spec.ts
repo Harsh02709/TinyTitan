@@ -25,7 +25,7 @@ test('local ZIP creation, download and restore with a misleading extension', asy
   await page.locator('#unpack').click()
   await expect(page.locator('.verified')).toContainText('CRC-32 passed')
   expect((await download(page)).equals(payload)).toBe(true)
-  for (const url of requests) expect(url).toMatch(/^http:\/\/127\.0\.0\.1:4173\/TinyTitan\/(app.js|worker.js|icon.svg|box.svg|style.css|codec.wasm|sw.js)?$/)
+  for (const url of requests) expect(url).toMatch(/^http:\/\/127\.0\.0\.1:4173\/TinyTitan\/(app.js|worker.js|icon.svg|box.svg|style.css|codec.wasm|sw.js|index.html|manifest.webmanifest|fflate.txt)?$/)
 })
 
 test('sample, keyboard and narrow screens', async ({page}) => {

@@ -1,4 +1,5 @@
 // Made By Harsh Khatri (Harsh02709)
+import { onBenchmark, type BenchmarkJob } from './benchmark-worker'
 import { checkName, crc32, type Source } from './common'
 import { newTree, toFile, type Destination } from './disk'
 import { limit, type Job, type Reply } from './jobs'
@@ -103,7 +104,8 @@ async function run(job: Job): Promise<Reply> {
   return { kind:'saved', folder:job.disk.folder }
 }
 
-self.onmessage = ({ data }: MessageEvent<Job>) => {
+self.onmessage = ({ data }: MessageEvent<Job | BenchmarkJob>) => {
+  if (data.kind === 'benchmark') return void onBenchmark(data)
   run(data).then(send).catch(error => {
     const message = error instanceof DOMException ? 'Could not read or write files. Check access, free space and browser storage.' :
       error instanceof Error ? error.message : 'Archive operation failed.'

@@ -33,9 +33,9 @@ export async function drop(data: DataTransfer, token: AbortSignal) {
   return files
 }
 
-export function demo(large = false): Source[] {
-  const blob = new Blob(['TinyTitan • Sample text\nThe quick brown fox jumps over the lazy dog.\n'.repeat(large ? 150000 : 1024)])
-  return [{ path: 'sample.txt', dir: false, blob: large ? blob.slice(0, 10000000) : blob }]
+export function demo(): Source[] {
+  const blob = new Blob(['TinyTitan • Sample text\nThe quick brown fox jumps over the lazy dog.\n'.repeat(1024)])
+  return [{ path: 'sample.txt', dir: false, blob }]
 }
 
 export async function folderInput(root: FileSystemDirectoryHandle, token: AbortSignal) {

@@ -5,6 +5,16 @@ the sample. The browser builds a ZIP or .harsh archive, reads it back and compar
 bytes before offering a download. Use Extract to inspect paths, check CRC-32
 and download selected files. No service receives the input.
 
+## Compare and work offline
+
+Open [Benchmark](docs/BENCHMARK.md) in the app to measure ZIP and .harsh
+on identical bytes. Run one, three or five rounds on a local file or a
+repeatable sample, then export the measurements as JSON. Each round checks
+all restored bytes. The default is a 10 MB synthetic game log.
+
+Wait for **Ready offline** in Help before disconnecting. Reopen the same
+address to use the app. See [offline storage and updates](docs/OFFLINE.md).
+
 ## Develop and test
 
 Use Node.js 24 with npm, Python 3.10 or newer, CMake 3.20+, a C++20 compiler,

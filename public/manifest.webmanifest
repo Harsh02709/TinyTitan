@@ -1,0 +1,12 @@
+{
+  "name": "TinyTitan",
+  "short_name": "TinyTitan",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#ff6824",
+  "background_color": "#faf9f6",
+  "icons": [
+    { "src": "./icon.svg", "type": "image/svg+xml", "sizes": "any" }
+  ]
+}

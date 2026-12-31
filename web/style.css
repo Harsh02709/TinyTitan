@@ -1,3 +1,4 @@
+@import './benchmark.css';
 :root {
   --bg:#faf9f6; --paper:#fffefa; --ink:#211f1c; --soft:#645f59; --edge:#dfdcd5;
   --dot:#e5e2db; --dash:#c5c0b7; --hover:#f3efe8; --orange:#ff6824; --link:#ad3800; --good:#166b48;

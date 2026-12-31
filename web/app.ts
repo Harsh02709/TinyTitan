@@ -1,6 +1,8 @@
 // Made By Harsh Khatri (Harsh02709)
 import { checkName, validatePaths, type Source, type Preset } from './common'
 import { canStage, cleanTemporary, temporary } from './disk'
+import { startOffline, offlineHelp, resetLocal } from './offline'
+import { mountBenchmark } from './benchmark'
 import { icon } from './icons'
 import { drop, selected, demo, folderInput } from './files'
 import { type Format, type Job, type Reply, type Stats, type Info, limit, memoryLimit } from './jobs'
@@ -19,6 +21,7 @@ const bytes = (n: number) => {
 const ms = (n: number) => n < 1000 ? n.toFixed(1) + ' ms' : (n / 1000).toFixed(2) + ' s'
 const rate = (n: number, t: number) => t > 0 ? bytes(n * 1000 / t) + '/s' : '—'
 const escape = (s: string) => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+let tool = new AbortController()
 let route: Route = 'compress'
 let files: Source[] = []
 let archive: File | undefined
@@ -35,6 +38,7 @@ const canSave = picker && canStage()
 let staging: Awaited<ReturnType<typeof temporary>> | undefined
 let pendingFolder = ''
 let page = 0
+void startOffline()
 void cleanTemporary().catch(() => {})
 function stop() {
   worker?.terminate()
@@ -60,11 +64,11 @@ function theme(dark: boolean) {
   $('#theme').ariaLabel = dark ? 'Use light theme' : 'Use dark theme'
 }
 let dark = matchMedia('(prefers-color-scheme:dark)').matches
-try { dark = JSON.parse(localStorage.getItem('dark') ?? String(dark)) } catch {}
+try { dark = JSON.parse(localStorage.getItem('tinytitan-dark') ?? String(dark)) } catch {}
 theme(dark)
 $('#theme').onclick = () => {
   theme(dark = !dark)
-  try { localStorage.setItem('dark', JSON.stringify(dark)) } catch {}
+  try { localStorage.setItem('tinytitan-dark', JSON.stringify(dark)) } catch {}
 }
 
 function show(body: string) {
@@ -75,6 +79,8 @@ function fail(error: unknown) {
   $('#error').textContent = error instanceof Error ? error.message : String(error)
 }
 function clear() {
+  tool.abort()
+  tool = new AbortController()
   revoke()
   const warning = stop()
   files = []
@@ -193,7 +199,6 @@ function result(data: Reply) {
         <p>Saved and checked in <strong>${escape(data.folder)}</strong> in your chosen folder.</p>${again}</section>`)
       break
     case 'packed':
-      if (route === 'benchmark') return show(`<section>${stats(data.stats)}${again}</section>`)
       packed = new File([data.archive], name + '.' + format)
       show(`<section>${stats(data.stats)}<div class="actions">${download(packed,packed.name)}<button id="open">Inspect archive</button>${again}</div></section>`)
       break
@@ -292,32 +297,25 @@ function render() {
   packed = undefined
   if (route === 'compress') return files.length ? selection() : choose()
   if (route === 'extract') return items.length ? inspect() : choose()
-  if (route === 'benchmark') {
-    show(`<section><h2>ZIP round trip</h2><p>${files.length ? escape(files[0].path) : 'Repeating text · 10 MB (10,000,000 bytes)'}</p>
-      ${options()}<p id="hint"></p><div class="actions"><button id="bench" class="primary">Run benchmark</button><button id="pick">Choose file</button>${files.length ? again : ''}</div></section>${privacy}`)
-    hint()
-    return
-  }
+  if (route === 'benchmark') return mountBenchmark(screen, tool.signal)
   show(route === 'help' ? `<section>
     <h2>How do I share an archive?</h2><p>Use ZIP for built-in desktop and phone extractors. Choose Store to skip compression. Fast, Balanced and Maximum vary the search effort. Ultra compares multiple streams. Automatic samples the file.</p>
     <h2>What opens .harsh?</h2><p>Choose Extract here or use the TinyTitan native CLI. This format uses independent blocks with run-length or LZ77 compression, optionally with Huffman codes. Standard ZIP tools cannot open it.</p>
     <h2>Do files get uploaded?</h2><p>No. Your browser downloads the tools and processes your data locally. Use a current browser with DEFLATE support. Downloads are limited to 256 MiB. Drop a folder to include empty subfolders. Basic folder inputs can omit them.</p>
     <h2>How do I keep folders?</h2><p>Use Restore to folder in supported desktop browsers, or Save tree as ZIP. Folder jobs accept up to 4 GiB of input or restored data. ZIP32 has a separate limit below 4 GiB for the complete archive. Allow space for a temporary archive and the saved copy. Check a destination for incomplete output after an interruption.</p>
     <h2>Why did it grow?</h2><p>Photos, video and other compressed files often have little repetition left. Every archive also needs names and headers.</p>
-    <h2>Can I recover damaged files?</h2><p>Try the original copy. Encrypted, ZIP64 and damaged archives are unsupported. CRC-32 detects accidental damage, not tampering. Test a backup by extracting it and comparing all bytes before retiring the original.</p></section>` :
+    <h2>Can I recover damaged files?</h2><p>Try the original copy. Encrypted, ZIP64 and damaged archives are unsupported. CRC-32 detects accidental damage, not tampering. Test a backup by extracting it and comparing all bytes before retiring the original.</p>
+    ${offlineHelp}</section>` :
     `<section><h2>Local archive tools</h2><p>TinyTitan creates, checks and restores lossless archives in your browser. No account or server processing is required.</p><a href="./fflate.txt">fflate license</a></section>`)
 }
 
 function add(next: Source[]) {
   if (!next.length) throw Error('No files found. Try dropping the folder here.')
-  if (route === 'extract' || route === 'benchmark') {
+  if (route === 'extract') {
     if (next.length !== 1 || next[0].dir) throw Error('Choose a single file.')
-    if (route === 'extract') {
-      archive = next[0].blob as File
-      items = []
-      return run({ kind:'scan', archive })
-    }
-    files = next
+    archive = next[0].blob as File
+    items = []
+    return run({ kind:'scan', archive })
   } else {
     validatePaths([...files, ...next])
     files = files.concat(next)
@@ -371,9 +369,10 @@ screen.onclick = e => {
         break
       case 'reset': clear(); render(); break
       case 'cancel': cancel('Cancelled. Originals are unchanged.'); break
-      case 'pack': case 'bench':
-        if (b.id === 'pack') checkedName()
-        run({ kind:'pack', files: files.length ? files : demo(true), preset, format })
+      case 'reset-local': void resetLocal(); break
+      case 'pack':
+        checkedName()
+        run({ kind:'pack', files, preset, format })
         break
       case 'save-disk':
         checkedName()
@@ -396,7 +395,7 @@ window.ondragover = e => { e.preventDefault(); $('.drop')?.classList.add('over')
 window.ondragleave = e => { if (!e.relatedTarget) $('.drop')?.classList.remove('over') }
 window.ondrop = async e => {
   e.preventDefault()
-  if (!e.dataTransfer || worker || scan || route === 'help' || route === 'about') return
+  if (!e.dataTransfer || worker || scan || (route !== 'compress' && route !== 'extract')) return
   const controller = scan = new AbortController()
   busy()
   try {
@@ -423,6 +422,12 @@ function navigate() {
   if (file) add([{path:file.name,dir:false,blob:file}])
   window.scrollTo(0,0)
 }
-window.addEventListener('pagehide', () => { if (worker || scan) cancel('Cancelled. Originals are unchanged.') })
+window.addEventListener('pagehide', () => {
+  tool.abort()
+  if (worker || scan) cancel('Cancelled. Originals are unchanged.')
+})
+window.addEventListener('pageshow', e => {
+  if (e.persisted && route === 'benchmark') navigate()
+})
 window.onhashchange = navigate
 navigate()
