@@ -1,7 +1,6 @@
 # Development status
 
-- ZIP32 Store and DEFLATE work in a dedicated worker. Compression compares every decoded byte. Extract validates selected files before individual downloads.
-- Run `npm ci && npm test && npm run build && npm run browser` with Node 24, Python 3 and Playwright Chromium installed. Preview with `npm run preview` at /TinyTitan/.
-- Tested on Linux with Python zipfile and Chromium at desktop and emulated mobile widths. Other engines and Windows remain untested.
-- Next, connect the portable codec to `web/worker.ts` and verify cross-runtime archives. Downloads currently use memory and extraction does not write directories.
+- ZIP32 Store/DEFLATE and .harsh v1 work in Chromium. Both compare every restored byte before download. The C++20 CLI supports v1, including the independent golden fixture.
+- Follow the README build sequence. Linux GCC 14 release and sanitizer CTests passed. Node 24 tested Python ZIP interchange and byte-identical native/WASM archives in all five shared presets. Chromium tested downloads, cancellation and corrupt archives at /TinyTitan/. Other browsers and Windows remain untested.
+- Next, add bounded disk output and directory extraction in `web/worker.ts` and `web/app.ts`. Downloads currently use up to 256 MiB of payload and restore individual files only.
 - GitHub Pages is disabled.

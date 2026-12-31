@@ -1,4 +1,5 @@
 // Made By Harsh Khatri (Harsh02709)
+import { readHarsh, writeHarsh } from './harsh'
 import { readZip, writeZip } from './zip'
 import { validatePaths, type Entry, type Source } from './common'
 import { limit, type Job, type Reply } from './jobs'
@@ -21,9 +22,11 @@ function meter(stage: string, total: number) {
 }
 
 async function index(archive: Blob) {
-  const entries = await readZip(archive)
+  const magic = new Uint8Array(await archive.slice(0, 6).arrayBuffer())
+  const harsh = [72,65,82,83,72,26].every((byte,i) => magic[i] === byte)
+  const entries = await (harsh ? readHarsh : readZip)(archive)
   validatePaths(entries)
-  return entries
+  return { entries, harsh }
 }
 
 async function verify(entries: Entry[], files: Source[], total: number) {
@@ -66,9 +69,9 @@ async function run(job: Job): Promise<Reply> {
   const start = clock()
   if (job.kind === 'scan' || job.kind === 'unpack') {
     meter('Reading directory', 0)
-    const entries = await index(job.archive)
+    const {entries, harsh} = await index(job.archive)
     if (job.kind === 'scan') return {
-      kind: 'index', format: 'zip',
+      kind: 'index', format: harsh ? 'harsh' : 'zip',
       entries: entries.map(({ path, size, dir, crc }) => ({ path, size, dir, crc }))
     }
     const paths = new Set(job.paths)
@@ -94,11 +97,11 @@ async function run(job: Job): Promise<Reply> {
   limit(input)
   const out = buffer()
   const methods = new Set<string>()
-  await writeZip(files, preset, out.write, meter('Compressing', input), m => methods.add(m))
+  await (job.format === 'harsh' ? writeHarsh : writeZip)(files, preset, out.write, meter('Compressing', input), m => methods.add(m))
   meter('Writing archive', 0)
   const archive = out.finish()
   const packed = clock()
-  const compare = await verify(await index(archive), files, input)
+  const compare = await verify((await index(archive)).entries, files, input)
   const end = clock()
   const stats = { input, output: archive.size, total: end - start, pack: packed - start,
     unpack: end - packed - compare, compare, methods: [...methods] }

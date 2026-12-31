@@ -1,16 +1,22 @@
 # TinyTitan
 
 A local-first file and folder compressor. Choose files, drop a directory or try
-the sample. The browser builds a ZIP, reads it back and compares the restored
+the sample. The browser builds a ZIP or .harsh archive, reads it back and compares the restored
 bytes before offering a download. Use Extract to inspect paths, check CRC-32
 and download selected files. No service receives the input.
 
 ## Develop and test
 
-Use Node.js 24 with npm, and Python 3.10 or newer. From the repository root run
+Use Node.js 24 with npm, Python 3.10 or newer, CMake 3.20+, a C++20 compiler,
+ICU development headers, Clang and LLD with wasm32 support. Debian 13 packages
+include `build-essential python3 cmake libicu-dev clang lld`. From the repository root run
 
 ```sh
 npm ci
+npm run wasm
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j2
+ctest --test-dir build --output-on-failure
 npm test
 npm run build
 npx playwright install chromium
@@ -20,6 +26,12 @@ npm run preview
 
 Open `http://127.0.0.1:4173/TinyTitan/`. Only `dist/TinyTitan/` contains the
 static site. Use `CHROMIUM_PATH` to test an existing Chromium executable.
+
+For general sharing use ZIP. For .harsh, recipients need TinyTitan. The
+[native CLI](docs/NATIVE.md) can create, list, verify, extract and benchmark
+these archives offline. The [v1 format](docs/FORMAT.md) and [shared C++20
+codec](docs/CODEC.md) describe a complete example from bytes to tokens and back.
+The browser loads the same block codec as freestanding WebAssembly.
 
 See [ZIP support](docs/ZIP.md) for the byte layout, supported methods, presets
 and limits. Use a browser with raw DEFLATE streams. Downloads are limited to

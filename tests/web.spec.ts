@@ -56,3 +56,21 @@ test('unsafe names, cancellation and recovery', async ({page}) => {
   await page.locator('#pack').click()
   await expect(page.locator('.verified')).toBeVisible()
 })
+
+test('WASM archive download, reopen and reject a damaged block', async ({ page }) => {
+  await page.goto('./')
+  await page.locator('#sample').click()
+  await page.selectOption('#format','harsh')
+  await page.locator('#pack').click()
+  const data = await download(page)
+  expect(data.toString('ascii',0,5)).toBe('HARSH')
+  await page.locator('#open').click()
+  await page.locator('#unpack').click()
+  expect((await download(page)).equals(Buffer.from('TinyTitan • Sample text\nThe quick brown fox jumps over the lazy dog.\n'.repeat(1024)))).toBe(true)
+  await page.locator('#reset').click()
+  data[data.length - 22] ^= 16
+  await page.locator('#files').setInputFiles({name:'corrupt.zip',mimeType:'',buffer:data})
+  await page.locator('#unpack').click()
+  await expect(page.getByRole('alert')).toContainText(/block|CRC/)
+  await expect(page.locator('a[download]')).toHaveCount(0)
+})

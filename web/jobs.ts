@@ -1,7 +1,7 @@
 import type { Entry, Preset, Source } from './common'
 
 export type Info = Omit<Entry, 'read'>
-export type Format = 'zip'
+export type Format = 'zip' | 'harsh'
 export type Job =
   | { kind: 'pack' | 'bench'; files: Source[]; preset: Preset; format: Format }
   | { kind: 'scan'; archive: Blob }

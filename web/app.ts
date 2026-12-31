@@ -2,7 +2,7 @@
 import { checkName, validatePaths, type Source, type Preset } from './common'
 import { icon } from './icons'
 import { drop, selected, demo } from './files'
-import { type Job, type Reply, type Stats, type Info, limit } from './jobs'
+import { type Format, type Job, type Reply, type Stats, type Info, limit } from './jobs'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
 const input = (id: string) => $(id) as HTMLInputElement
@@ -24,6 +24,7 @@ let archive: File | undefined
 let items: Info[] = []
 let chosen = new Set<string>()
 let name = 'archive'
+let format: Format = 'zip'
 let preset: Preset = 'balanced'
 let worker: Worker | undefined
 let scan: AbortController | undefined
@@ -66,6 +67,7 @@ function clear() {
   chosen.clear()
   page = 0
   name = 'archive'
+  format = 'zip'
   preset = 'balanced'
 }
 
@@ -74,7 +76,7 @@ function choose() {
   show(`<section class="drop">
     <img class="box" src="./box.svg" alt="">
     <h2>${pack ? 'Drop files or folders here' : 'Drop an archive here'}</h2>
-    <p>${pack ? 'or choose from your device' : 'Open a ZIP archive from your device'}</p>
+    <p>${pack ? 'or choose from your device' : 'Open a ZIP or .harsh archive from your device'}</p>
     <div class="actions">
       <button class="primary" id="pick">${icon('plus')}${pack ? 'Choose files' : 'Choose archive'}</button>
       ${pack ? `<button id="directory">${icon('folder')}Choose folder</button>` : ''}
@@ -109,17 +111,17 @@ function selection() {
   show(`<section><div class="row"><strong>${count} item${count === 1 ? '' : 's'} · ${bytes(total)}</strong>
     <div class="actions"><button class="link" id="pick">Add files</button><button class="link" id="directory">Add folder</button><button class="link" id="reset">Clear</button></div></div>
     ${list(files.map(withSize), 'add')}
-    <div class="fields"><label>Archive name<input id="name" value="${escape(name)}" maxlength="245"></label><label>Format<select id="format"><option>ZIP</option></select></label>${options()}</div>
+    <div class="fields"><label>Archive name<input id="name" value="${escape(name)}" maxlength="245"></label><label>Format<select id="format"><option value="zip">ZIP</option><option value="harsh" ${format === 'harsh' ? 'selected' : ''}>.harsh</option></select></label>${options()}</div>
     <p id="hint"></p><button id="pack" class="primary">Compress ${icon('arrow')}</button>
     </section>${privacy}`)
   hint()
 }
 function hint() {
   $('#hint').textContent = preset === 'ultra' ? 'Ultra tries multiple encodings and needs more time and memory.' :
-    preset === 'auto' ? 'Samples three regions to choose Store or DEFLATE.' : ''
+    preset === 'auto' ? (format === 'zip' ? 'Samples three regions to choose Store or DEFLATE.' : 'Samples blocks to select search effort.') : format === 'harsh' ? 'Open .harsh with TinyTitan here or with the native command line.' : ''
 }
 function inspect() {
-  show(`<section><div class="row"><strong>${escape(archive!.name)}</strong>${again}</div>
+  show(`<section><div class="row"><strong>${escape(archive!.name)} · ${format.toUpperCase()}</strong>${again}</div>
     <div class="row"><span id="count"></span><button class="link" id="toggle">Toggle all</button></div>
     ${list(items,'select')}<button id="unpack" class="primary">Extract selected ${icon('arrow')}</button></section>`)
   updateCount()
@@ -150,12 +152,13 @@ function result(data: Reply) {
   switch (data.kind) {
     case 'error': render(); fail(data.message); break
     case 'index':
+      format = data.format
       items = data.entries
       chosen = new Set(items.map(i => i.path))
       inspect()
       break
     case 'packed':
-      packed = new File([data.archive], name + '.zip')
+      packed = new File([data.archive], name + '.' + format)
       show(`<section>${stats(data.stats)}<div class="actions">${download(packed,packed.name)}<button id="open">Inspect archive</button>${again}</div></section>`)
       break
     case 'restored':
@@ -203,6 +206,7 @@ function cancel(message: string) {
   fail(message)
 }
 function render() {
+  revoke()
   restored = undefined
   packed = undefined
   if (route === 'compress') return files.length ? selection() : choose()
@@ -215,6 +219,7 @@ function render() {
   }
   show(route === 'help' ? `<section>
     <h2>How do I share an archive?</h2><p>Use ZIP for built-in desktop and phone extractors. Choose Store to skip compression. Fast, Balanced and Maximum vary the search effort. Ultra compares multiple streams. Automatic samples the file.</p>
+    <h2>What opens .harsh?</h2><p>Choose Extract here or use the TinyTitan native CLI. This format uses independent blocks with run-length or LZ77 compression, optionally with Huffman codes. Standard ZIP tools cannot open it.</p>
     <h2>Do files get uploaded?</h2><p>No. Your browser downloads the tools and processes your data locally. Use a current browser with DEFLATE support. Downloads are limited to 256 MiB. Drop a folder to include empty subfolders. Folder inputs can omit them.</p>
     <h2>Why did it grow?</h2><p>Photos, video and other compressed files often have little repetition left. Every archive also needs names and headers.</p>
     <h2>Can I recover damaged files?</h2><p>Try the original copy. Encrypted, ZIP64 and damaged archives are unsupported. CRC-32 detects accidental damage, not tampering. Test a backup by extracting it and comparing all bytes before retiring the original.</p></section>` :
@@ -248,6 +253,7 @@ for (const id of ['#files','#folder']) {
 screen.oninput = e => {
   const target = e.target as HTMLInputElement
   if (target.id === 'name') name = target.value
+  if (target.id === 'format') { format = target.value as Format; hint() }
   if (target.id === 'preset') { preset = target.value as Preset; hint() }
   if (target.dataset.item) {
     const path = items[Number(target.dataset.item)].path
@@ -281,9 +287,9 @@ screen.onclick = e => {
       case 'reset': clear(); render(); break
       case 'cancel': cancel('Cancelled. Originals are unchanged.'); break
       case 'pack': case 'bench':
-        if (b.id === 'pack') checkName(name + '.zip')
+        if (b.id === 'pack') checkName(name + '.' + format)
         if (!name.trim()) throw Error('Enter an archive name.')
-        run({ kind:b.id, files: files.length ? files : demo(true), preset, format:'zip' })
+        run({ kind:b.id, files: files.length ? files : demo(true), preset, format })
         break
       case 'toggle': chosen = chosen.size === items.length ? new Set() : new Set(items.map(i => i.path)); inspect(); break
       case 'unpack':
