@@ -23,6 +23,7 @@ test('offline hash reload, both formats, private cache and scoped reset', async 
   context.on('response', r => { if (r.fromServiceWorker()) responses.push(r.url()) })
   for (const format of ['harsh','zip']) {
     await page.locator('nav a[href="#compress"]').click()
+    await expect(page.locator('#pick')).toHaveText('Choose files')
     await page.locator('#files').setInputFiles({ name:'only-local.bin', mimeType:'', buffer:data })
     await page.selectOption('#format', format)
     await page.locator('#pack').click()
@@ -70,6 +71,7 @@ test('browsers without a service worker can still create archives', async ({page
   await page.goto('./#help')
   await expect(page.locator('#offline-status')).toContainText('unavailable')
   await page.locator('nav a[href="#compress"]').click()
+  await expect(page.locator('#pick')).toHaveText('Choose files')
   await page.locator('#sample').click()
   await page.locator('#pack').click()
   await expect(page.locator('.verified')).toContainText('Verified against original')
@@ -118,6 +120,7 @@ test('an incomplete update is rejected and a complete update waits for the old t
     expect(await page.evaluate(() => caches.keys())).toEqual(original)
 
     await page.locator('nav a[href="#compress"]').click()
+    await expect(page.locator('#pick')).toHaveText('Choose files')
     await page.locator('#sample').click()
     await page.locator('#name').fill('preserved')
     site.set('box.svg', updated)

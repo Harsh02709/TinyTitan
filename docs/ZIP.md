@@ -17,6 +17,8 @@ contents only. Permissions, ownership and original timestamps are omitted.
 All presets store empty entries. Presets change effort, and files can grow.
 Selection time counts toward compression. Ultra runs two encoders during
 selection, retains only byte counts, then writes the chosen encoding.
+For files larger than 256 KiB, the worker reports each full-file selection
+or Store CRC pass separately before resuming the archive progress meter.
 
 ## Data flow
 

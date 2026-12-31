@@ -189,6 +189,7 @@ function stats(s: Stats) {
 }
 
 let packed: File | undefined
+let inspectPacked = false
 function result(data: Reply) {
   switch (data.kind) {
     case 'error': render(); fail(data.message); break
@@ -393,7 +394,7 @@ screen.onclick = e => {
         else run({ kind:'unpack', archive:archive!, selected, zip:b.id === 'restore-zip' })
       }
         break
-      case 'open': location.hash = 'extract'; break
+      case 'open': inspectPacked = true; location.hash = 'extract'; break
     }
   } catch (e) { fail(e) }
 }
@@ -421,7 +422,8 @@ function navigate() {
     if (a.getAttribute('href') === '#' + route) a.setAttribute('aria-current','page')
     else a.removeAttribute('aria-current')
   })
-  const file = route === 'extract' ? packed : undefined
+  const file = route === 'extract' && inspectPacked ? packed : undefined
+  inspectPacked = false
   const interrupted = clear()
   render()
   if (interrupted) fail('Cancelled.' + interrupted)

@@ -20,6 +20,7 @@ test('local ZIP creation, download and restore with a misleading extension', asy
   const zip = await download(page)
   expect(zip.subarray(0, 2).toString()).toBe('PK')
   await page.locator('nav a[href="#extract"]').click()
+  await expect(page.locator('#pick')).toHaveText('Choose archive')
   await page.locator('#files').setInputFiles({name:'input.bin',mimeType:'',buffer:zip})
   await expect(page.locator('li')).toContainText('खेल🎲.dat')
   await page.locator('#unpack').click()

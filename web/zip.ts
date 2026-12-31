@@ -51,12 +51,14 @@ async function* chunks(blob: Blob) {
 }
 
 type Level = 0 | 1 | 6 | 9
+type StartPass = (kind: 'ultra' | 'store', total: number) => Progress
 
-async function choose(blob: Blob, preset: Preset): Promise<Level> {
+async function choose(blob: Blob, preset: Preset, startPass?: StartPass): Promise<Level> {
   if (blob.size === 0 || preset === 'store') return 0
   if (preset === 'balanced') return 6
   if (preset === 'maximum') return 9
   if (preset === 'ultra') {
+    const testing = startPass?.('ultra', blob.size)
     // Count candidate sizes in parallel without retaining either complete stream.
     let balanced = 16, maximum = 16 // Include each DEFLATE stream's data descriptor.
     const a = new Deflate({ level: 6 }, data => { balanced += data.length })
@@ -66,6 +68,7 @@ async function choose(blob: Blob, preset: Preset): Promise<Level> {
       done += data.length
       a.push(data, done === blob.size)
       b.push(data, done === blob.size)
+      testing?.(data.length)
     }
     if (Math.min(balanced, maximum) >= blob.size) return 0
     return balanced <= maximum ? 6 : 9
@@ -83,7 +86,10 @@ async function choose(blob: Blob, preset: Preset): Promise<Level> {
   return preset === 'fast' || fraction < 0.10 ? 1 : 6
 }
 
-export async function writeZip(files: Source[], preset: Preset, sink: Sink, progress: Progress, chosen?: (method: string) => void) {
+export async function writeZip(
+  files: Source[], preset: Preset, sink: Sink, progress: Progress,
+  chosen?: (method: string) => void, startPass?: StartPass,
+) {
   checkCount(files.length)
   validatePaths(files)
   let minimum = 22
@@ -107,13 +113,21 @@ export async function writeZip(files: Source[], preset: Preset, sink: Sink, prog
   }
 
   for (const { path, dir, blob } of files) {
-    const level = await choose(blob, preset)
+    // Single-chunk files stay on the aggregate meter, even in large trees.
+    const prepare = blob.size > CHUNK ? startPass : undefined
+    const level = await choose(blob, preset, prepare)
     if (!dir) chosen?.(level ? 'DEFLATE ' + level : 'Store')
     // Some sequential ZIP readers require the sizes and CRC up front for Store.
     let expected = 0
     if (!level) {
-      for await (const raw of chunks(blob)) expected = crc32(raw, expected)
+      const checking = prepare?.('store', blob.size)
+      for await (const raw of chunks(blob)) {
+        expected = crc32(raw, expected)
+        checking?.(raw.length)
+      }
     }
+    // Restore the archive-wide meter without counting either prepass twice.
+    if (prepare && (preset === 'ultra' || !level)) progress(0)
     const start = offset
     const name = encoder.encode(dir ? path + '/' : path)
     const local = header(30 + name.length, LOCAL)

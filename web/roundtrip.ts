@@ -14,7 +14,8 @@ export function meter(stage: string, total: number) {
   function update(delta: number) {
     bytes += delta
     const now = clock()
-    if (now - last < 75 && bytes !== total) return
+    // A zero delta starts or resumes a stage, even immediately after another.
+    if (delta && now - last < 75 && bytes !== total) return
     last = now
     send({ kind: 'progress', bytes, total, ms: now - start, stage })
   }
@@ -104,7 +105,11 @@ export async function roundTrip(files: Source[], preset: Preset, format: Format,
   limit(input, !!temp)
   const methods = new Set<string>()
   async function encode(write: Sink) {
-    await (format === 'harsh' ? writeHarsh : writeZip)(files, preset, write, meter('Compressing', input), m => methods.add(m))
+    const progress = meter('Compressing', input)
+    const chosen = (method: string) => methods.add(method)
+    if (format === 'harsh') await writeHarsh(files, preset, write, progress, chosen)
+    else await writeZip(files, preset, write, progress, chosen, (kind, total) =>
+      meter(kind === 'ultra' ? 'Comparing ZIP levels for this file' : 'Computing Store CRC for this file', total))
     meter('Finalizing archive', 0)
   }
   let archive: Blob

@@ -46,6 +46,7 @@ for (const format of ['zip', 'harsh']) {
     await expect.poll(() => tempCount(page)).toBe(0)
     const folder = await page.locator('section strong').innerText()
     await page.click('nav [href="#extract"]')
+    await expect(page.locator('#pick')).toHaveText('Choose archive')
     await page.evaluate(async ({format, folder}) => {
       const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('output')
       const tree = await dir.getDirectoryHandle(folder)
@@ -74,6 +75,7 @@ for (const format of ['zip', 'harsh']) {
 test('bad payload creates no destination and picker denial recovers', async ({page}) => {
   await pick(page)
   await page.click('nav [href="#extract"]')
+  await expect(page.locator('#pick')).toHaveText('Choose archive')
   const zip = Buffer.from(zipSync({ 'good':Buffer.from('a'), 'bad':Buffer.from('abcdef') }, {level:0}))
   zip[zip.indexOf('abcdef')] ^= 1
   await page.locator('#files').setInputFiles({name:'test.zip', mimeType:'', buffer:zip})
