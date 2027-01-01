@@ -14,7 +14,11 @@ export async function drop(data: DataTransfer, token: AbortSignal, remaining = 1
   token.throwIfAborted()
   checkScan(data.items.length, 1, remaining)
   const roots = Array.from(data.items, i => i.webkitGetAsEntry?.())
-  if (!roots.length || roots.every(e => !e)) {
+  // A virtual file can have a readable File but no backing filesystem path.
+  // Use the drop's files directly only when we cannot lose a directory.
+  const flat = roots.every(e => e?.isFile) && roots.length === data.files.length &&
+    roots.every((e, i) => e!.name === data.files[i].name)
+  if (flat || roots.every(e => !e)) {
     checkScan(data.files.length, 1, remaining)
     return selected(data.files)
   }

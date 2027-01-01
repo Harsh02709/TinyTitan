@@ -4,6 +4,7 @@ const paths = {
   benchmark: 'M3 18a10 10 0 1 1 18 0H3z M11 15l6-7 M7 11l-1-1m6-3V5',
   help: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M9 9a3 3 0 1 1 4 3q-1 .4-1 2 M12 17h.01',
   folder: 'M2 7V5q0-1 1-1h6l3 3h9q1 0 1 1v10q0 2-2 2H4q-2 0-2-2V7z',
+  parts: 'M3 4h5v16H3zM11 4h4v16h-4zM18 4h3v16h-3z',
   plus: 'M12 4v16M4 12h16',
   file: 'M5 3h9l5 5v13H5zM14 3v5h5M8 12h8m-8 4h5',
   moon: 'M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14z',

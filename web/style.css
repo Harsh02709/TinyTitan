@@ -53,6 +53,7 @@ section p:last-child { margin-bottom:0 }
 .box { width:clamp(170px,24vh,222px); margin-bottom:20px }
 .drop h2 { font-weight:680; font-size:clamp(24px,3vw,30px) }
 .drop p { margin:6px 0 24px; font-size:16px }
+#parts-hint { margin:18px 0 0; max-width:38em; font-size:14px }
 .actions,.row,.fields { flex-wrap:wrap; gap:12px }
 .row { justify-content:space-between }
 .row strong { min-width:0; overflow-wrap:anywhere }

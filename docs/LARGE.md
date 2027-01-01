@@ -68,3 +68,8 @@ and inspects the directory structure. The test prints actual archive sizes.
 All three tests check for leftover staging files. Passing these cases gives
 evidence for these inputs and this browser only. See [disk limits](DISK.md)
 before selecting a larger archive.
+
+One Linux Chromium 156 run produced a 301,569,588-byte ZIP and a
+302,370,966-byte .harsh archive. Both restored the original directory
+structure and all 1,000,000,000 file bytes. These sizes apply to the
+mixed input described above. The benchmark uses a different dataset.

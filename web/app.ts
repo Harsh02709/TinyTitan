@@ -7,7 +7,7 @@ import { formatChange } from './benchmark-model'
 import { mountBenchmark } from './benchmark'
 import { icon } from './icons'
 import { drop, selected, demo, folderInput } from './files'
-import { type Format, type Job, type Reply, type Stats, type Info, limit, memoryLimit, diskLimit, blockSizes, defaultBlock } from './jobs'
+import { type Format, type Job, type Reply, type Stats, type Info, limit, memoryLimit, diskLimit, volumePartLimit, blockSizes, defaultBlock } from './jobs'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
 const input = (id: string) => $(id) as HTMLInputElement
@@ -27,6 +27,7 @@ let tool = new AbortController()
 let route: Route = 'compress'
 let files: Source[] = []
 let archive: File | undefined
+let partCount = 0
 let openBackup = false
 let items: Info[] = []
 let chosen = new Set<string>()
@@ -92,6 +93,7 @@ function clear() {
   const warning = stop()
   files = []
   archive = undefined
+  partCount = 0
   items = []
   chosen.clear()
   filter = ''
@@ -112,9 +114,12 @@ function choose() {
     <p>${pack ? 'or choose from your device' : 'Open a ZIP or .harsh archive from your device'}</p>
     <div class="actions">
       <button class="primary" id="pick">${icon('plus')}${pack ? 'Choose files' : 'Choose archive'}</button>
-      ${pack ? `<button id="directory">${icon('folder')}Choose folder</button>` : ''}
+      ${pack ? `<button id="directory">${icon('folder')}Choose folder</button>` :
+        `<button id="pick-parts" aria-describedby="parts-hint">${icon('parts')}Open parts</button>
+         <input type="file" id="parts" multiple hidden>`}
     </div>
-    ${pack ? `<button class="link sample" id="sample">${icon('sample')}Try a sample</button>` : ''}
+    ${pack ? `<button class="link sample" id="sample">${icon('sample')}Try a sample</button>` :
+      '<p id="parts-hint">For split archives, select volumes.txt and all numbered parts together.</p>'}
   </section><div class="after-drop">${privacy}
     <a href="#backup">${icon('folder')}${pack ? 'Versioned Backup' : 'Open a versioned backup'}</a></div>`)
 }
@@ -173,6 +178,7 @@ function hint() {
 }
 function inspect(message = '') {
   show(`<section class="inspect"><div class="row"><strong><bdi>${escape(archive!.name)}</bdi> · ${format === 'zip' ? 'ZIP' : '.harsh'}</strong>${again}</div>
+    ${partCount ? `<p id="part-summary" class="note" role="status">${partCount} part${partCount === 1 ? '' : 's'} · ${bytes(archive!.size)}. Part checksums passed. Use Check integrity to verify the files inside.</p>` : ''}
     ${format === 'harsh' && items[0]?.path === 'backup.txt'
       ? '<button class="link" id="view-versions">Open in Versioned Backup</button>' : ''}
     ${items.length > 1 ? `<input type="search" id="filter" placeholder="Find files or folders" aria-label="Filter archive paths" value="${escape(filter)}" maxlength="1024">` : ''}
@@ -244,6 +250,8 @@ function result(data: Reply) {
   switch (data.kind) {
     case 'error': render(); fail(data.message); break
     case 'index':
+      if (data.joined) archive = data.joined.archive
+      partCount = data.joined?.count ?? 0
       format = data.format
       items = data.entries
       filter = ''
@@ -363,6 +371,7 @@ function render(opened?: Blob) {
   show(route === 'help' ? `<section>
     <h2>How do I share an archive?</h2><p>Use ZIP for built-in desktop and phone extractors. Choose Store to skip compression. Fast, Balanced and Maximum vary the search effort. Ultra compares multiple streams. Automatic samples the file.</p>
     <h2>What opens .harsh?</h2><p>Choose Extract here or use the TinyTitan native CLI. This format uses independent blocks with run-length or LZ77 compression, optionally with Huffman codes. Standard ZIP tools cannot open it.</p>
+    <h2>How do I open a split archive?</h2><p>In <a href="#extract">Extract</a>, choose Open parts and select volumes.txt with every numbered part from one TinyTitan set. You can also drop the folder. The browser checks each part, then lets you select files to verify or restore. For sets over 4 GiB, use the TinyTitan CLI join command.</p>
     <h2>Do files get uploaded?</h2><p>No. Your browser downloads the tools and processes your data locally. Use a current browser with DEFLATE support. Downloads are limited to 256 MiB. Drop a folder to include empty subfolders. Basic folder inputs can omit them.</p>
     <h2>How do I keep folders?</h2><p>Use Restore to folder in supported desktop browsers, or Save tree as ZIP. Folder jobs accept up to 4 GiB of input or restored data. ZIP32 has a separate limit below 4 GiB for the complete archive. Allow space for a temporary archive and the saved copy. Check a destination for incomplete output after an interruption.</p>
     <h2>Can I keep multiple versions?</h2><p>Open <a href="#backup">Versioned Backup</a> to save several snapshots in one .ttbackup file. Add a complete folder each time. Matching chunks share space. Select a version to see what changed, then restore only the paths you need. Keep the previous copy until you check the new one.</p>
@@ -373,10 +382,17 @@ function render(opened?: Blob) {
     `<section><h2>Local archive tools</h2><p>TinyTitan creates, checks and restores lossless archives in your browser. No account or server processing is required.</p><a href="./fflate.txt">fflate license</a></section>`)
 }
 
+function openParts(parts: Source[]) {
+  archive = undefined
+  items = []
+  partCount = 0
+  run({ kind:'volumes', files:parts })
+}
+
 function add(next: Source[]) {
   if (!next.length) throw Error('No files found. Try dropping the folder here.')
   if (route === 'extract') {
-    if (next.length !== 1 || next[0].dir) throw Error('Choose a single file.')
+    if (next.length !== 1 || next[0].dir) return openParts(next)
     archive = next[0].blob as File
     items = []
     return run({ kind:'scan', archive })
@@ -387,6 +403,15 @@ function add(next: Source[]) {
   page = 0
   render()
 }
+screen.addEventListener('change', event => {
+  const target = event.target as HTMLInputElement
+  if (target.id !== 'parts' || !target.files?.length || route !== 'extract') return
+  try {
+    if (target.files.length > volumePartLimit + 1) throw Error('Choose up to 4,096 parts and volumes.txt.')
+    openParts(selected(target.files))
+  } catch (error) { fail(error) }
+  target.value = ''
+})
 for (const id of ['#files','#folder']) {
   const control = input(id)
   control.onchange = () => {
@@ -427,6 +452,7 @@ screen.onclick = e => {
         input('#files').multiple = route === 'compress'
         input('#files').click()
         break
+      case 'pick-parts': input('#parts').click(); break
       case 'directory':
         if (picker) void chooseDirectory('input')
         else input('#folder').click()
@@ -474,7 +500,7 @@ window.ondrop = async e => {
   const controller = scan = new AbortController()
   busy()
   try {
-    const sources = await drop(e.dataTransfer, controller.signal)
+    const sources = await drop(e.dataTransfer, controller.signal, route === 'extract' ? volumePartLimit + 2 : undefined)
     controller.signal.throwIfAborted()
     scan = undefined
     add(sources)

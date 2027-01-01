@@ -20,6 +20,28 @@ ZIP32 also requires each file and the archive to be smaller than 4,294,967,295
 bytes. Both formats allow up to 10,000 entries. Only select high-expansion
 files if you expect their listed sizes and have enough free space.
 
+## Open a split archive
+
+Choose **Extract → Open parts** for a [TinyTitan volume set](NATIVE.md#split-and-rejoin-an-archive).
+Select `volumes.txt` and every file from `part-0001` through the last part
+in the same file chooser. Order does not matter. Alternatively, drop all
+the files or the folder that contains them. Keep one set per folder with
+no unrelated files or nested directories. For an ordinary ZIP or .harsh
+file, use **Choose archive**.
+
+A worker checks the manifest, filenames and lengths first, then reads up to
+1 MiB at a time to check each part's CRC-32. It builds a single file view
+over the numbered parts and validates the inner v1 archive's directory.
+No joined file is written to your device. Leave the parts in place until
+you finish. If a part is missing or damaged, replace it from the original
+set and select the whole set again.
+
+Passing the part checks confirms that the pieces match the manifest. To
+check the files inside, use **Check integrity** or restore the selected
+paths. The usual output limits apply. The browser accepts up to 4,096
+parts totalling at most 4 GiB before extraction. For larger sets, or to
+save a standalone .harsh file, use the native `join` command.
+
 ## Check an archive without saving
 
 In **Extract**, search relative paths across all pages. Filtering leaves your

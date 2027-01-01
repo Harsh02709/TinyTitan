@@ -6,6 +6,10 @@ bytes before offering a download. Use Extract to search paths and download
 selected files. **Check integrity** reads their contents and validates CRC-32
 without writing output. No service receives the input.
 
+For a split TinyTitan archive, use **Extract → Open parts**. Choose
+`volumes.txt` and all numbered parts together, in any order. You can also
+drop the folder. See [split archive limits and recovery](docs/DISK.md#open-a-split-archive).
+
 ## Back up a project
 
 [Versioned Backup](docs/BACKUP.md) keeps snapshots together in one

@@ -4,6 +4,8 @@ import { onBenchmark, type BenchmarkJob } from './benchmark-worker'
 import { checkName, crc32, type Source } from './common'
 import { newTree, toFile } from './disk'
 import { limit, type Job, type Reply } from './jobs'
+import { readHarsh } from './harsh'
+import { readVolumes } from './volumes'
 import { buffer, index, meter, roundTrip, send } from './roundtrip'
 import { saveFiles, slices } from './save'
 
@@ -20,15 +22,29 @@ async function run(job: Job): Promise<Reply> {
     return { kind:'saved', folder:disk.folder, stats:packed.stats }
   }
 
-  meter('Reading directory', 0)
-  const {entries, harsh} = await index(job.archive)
-  if (job.kind === 'scan') {
+  if (job.kind === 'scan' || job.kind === 'volumes') {
+    // The set must contain a v1 archive. Individual payloads still need
+    // integrity checks when the user verifies or extracts a selection.
+    let entries, harsh, joined
+    if (job.kind === 'volumes') {
+      joined = await readVolumes(job.files, size => meter('Checking part checksums', size))
+      meter('Reading directory', 0)
+      entries = await readHarsh(joined.archive)
+      harsh = true
+    } else {
+      meter('Reading directory', 0)
+      const listing = await index(job.archive)
+      entries = listing.entries
+      harsh = listing.harsh
+    }
     if (!entries.length) throw Error('This archive is empty. Choose another file.')
     return {
-      kind: 'index', format: harsh ? 'harsh' : 'zip',
+      kind: 'index', format: harsh ? 'harsh' : 'zip', joined,
       entries: entries.map(({ path, size, dir, crc }) => ({ path, size, dir, crc }))
     }
   }
+  meter('Reading directory', 0)
+  const {entries} = await index(job.archive)
   const expected = new Map(job.selected.map(item => [item.path, item]))
   const chosen = entries.filter(e => expected.has(e.path))
   if (!chosen.length || chosen.length !== job.selected.length || chosen.some(e => {

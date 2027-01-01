@@ -150,7 +150,8 @@ existing archive. Transfer the whole set, including `volumes.txt`. Collect
 all parts in a dedicated folder with no other files, then use
 `join parts-folder new.harsh` to recreate the archive outside that folder.
 Keep the input unchanged during each command. Allow disk space for a
-complete copy. The individual parts require reassembly before extraction.
+complete copy. Recipients can also [open the parts in the browser](DISK.md#open-a-split-archive)
+and restore files directly from sets up to 4 GiB.
 
 Try the [61-byte example](#round-trip) with four parts of 16, 16, 16 and
 13 bytes. For a larger transfer, use `104857600` for 100 MiB parts.
