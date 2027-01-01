@@ -46,8 +46,9 @@ exports, manifest paths and third-party notice. Only `dist/TinyTitan/` goes
 into the Pages artifact. It contains the project root, so the deployed URL
 has just one `/TinyTitan/` prefix.
 
-1. A repository administrator selects **Settings → Pages → Build and deployment
-   → Source → GitHub Actions**.
+1. The [public site](https://harsh02709.github.io/TinyTitan/) already uses
+   GitHub Actions. For initial setup, a repository administrator selects
+   **Settings → Pages → Build and deployment → Source → GitHub Actions**.
 2. In **Actions → Test and publish TinyTitan → Run workflow**, select `main`,
    check **Publish the tested site to GitHub Pages** and run the workflow.
    Pushes and pull requests only run the tests.
@@ -57,3 +58,16 @@ has just one `/TinyTitan/` prefix.
 4. Open the deployment URL. Try the sample as ZIP and .harsh, download both,
    reopen each in Extract and compare the restored text. Wait for **Ready
    offline** in Help, disconnect, reload and repeat.
+
+### Check a public release
+
+With Node.js 24, run `npm ci` and `npx playwright install chromium` as in
+the [README](../README.md). Set `CHROMIUM_PATH` to use an existing Chromium
+executable instead. After deployment, run `npm run check:live`. This separate
+check contacts the public TinyTitan site using a fresh browser context and
+the built-in sample only.
+
+The check downloads ZIP and .harsh archives, reopens each in Extract and
+compares the restored files byte for byte. It checks the nine cached app
+assets and repeats both round trips after an offline reload. It fails on
+unexpected network requests, page errors or mismatched contents.

@@ -8,7 +8,8 @@
     "test": "tsx --test tests/*.test.ts",
     "browser": "playwright test",
     "wasm": "bash engine/build-wasm.sh",
-    "check:site": "node scripts/check-site.mjs"
+    "check:site": "node scripts/check-site.mjs",
+    "check:live": "node scripts/check-live.mjs"
   },
   "dependencies": {
     "fflate": "0.8.2"

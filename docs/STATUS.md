@@ -5,5 +5,5 @@
 - Use README.md for build and test commands. Linux GCC 14 release and sanitizer CTests passed. Node 24 passed 48 tests and Chromium passed 32. Firefox 151 and WebKit 26.5 each passed four split archive checks and seven backup checks including offline selective restore. Phone widths are emulated.
 - Linux Chromium verified both 1 GB game log archives and restored both 1 GB mixed-data trees. Folder tests used real browser storage with a substituted picker. See docs/LARGE.md and docs/COMPARISON.md.
 - Windows x64 CI passed five CTests including volumes, desktop integrity checks and opt-in Explorer registration. The portable package passed its separate checks.
-- GitHub Pages is disabled (HTTP 404). Select GitHub Actions as the Pages source and run the manual release on main as described in docs/OFFLINE.md.
+- [GitHub Pages](https://harsh02709.github.io/TinyTitan/) is live. Chromium matched all 72,704 sample bytes for ZIP and .harsh online and after an offline reload. Repeat with `npm run check:live`. Releases use the [manual workflow](OFFLINE.md#publish).
 - Next, verify the Windows dialogs, folder permissions and drag-and-drop on a desktop using docs/WINDOWS.md and native/windows/desktop.cpp.

@@ -1,5 +1,7 @@
 # TinyTitan
 
+[Open TinyTitan](https://harsh02709.github.io/TinyTitan/)
+
 A local-first file and folder compressor. Choose files, drop a directory or try
 the sample. The browser builds a ZIP or .harsh archive, reads it back and compares the restored
 bytes before offering a download. Use Extract to search paths and download
@@ -60,7 +62,8 @@ npm run preview
 ```
 
 Open `http://127.0.0.1:4173/TinyTitan/`. Only `dist/TinyTitan/` contains the
-static site. See [Pages setup and release checks](docs/OFFLINE.md#publish).
+static site. After a [Pages release](docs/OFFLINE.md#publish), run
+`npm run check:live` to check the public site online and offline.
 Use `CHROMIUM_PATH` to test an existing Chromium executable. For larger
 checks, see the [1 GB browser tests](docs/LARGE.md) and the [native 4 GiB
 boundary test](docs/NATIVE.md#build-and-check).
