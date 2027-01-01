@@ -82,12 +82,16 @@ check separately with
 ctest --test-dir build -C Release -R 'windows_desktop|explorer_registration' --output-on-failure
 ```
 
-The desktop check starts a hidden dialog with `--smoke-test`, tests output
-names and compresses a small synthetic file with a Unicode name. It checks
-the archive without a destination, adds a damaged copy to the selection and
-requires a checksum failure. It then extracts the intact copy, compares the
-restored bytes and cleans up its own test folder. The registration check
-tests conflicting paths and malformed values in a temporary registry key.
-For a manual check, drag in a folder with an empty subfolder, try the native
-pickers and verify the restored tree. Repeat with an existing output name
-and confirm the app leaves it unchanged.
+The desktop check starts a hidden dialog with `--smoke-test`. It sends a
+simulated Windows folder drop with Unicode names, checks the selection and
+confirms that a second drop is ignored while compression is running. It
+checks the archive without a destination and requires a checksum failure
+when a damaged copy joins the selection. The dialog must reject existing
+archive and folder names. The test then restores the intact archive to a
+fresh folder, compares the file bytes, checks the empty subfolder and
+cleans up. The registration check uses a temporary registry key.
+
+For a hands-on check, drag a folder from Explorer and repeat with **Add
+folder**. Try cancelling both pickers. Choose a destination where you
+cannot write and confirm the app reports a failure and leaves the input
+intact. Retry in a writable location and verify the restored tree.

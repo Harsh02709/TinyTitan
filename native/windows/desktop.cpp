@@ -235,6 +235,30 @@ struct App {
              L"Compressing and verifying against the originals...");
     }
 
+    // Provide the same double-NUL terminated Unicode list that Explorer sends.
+    void smoke_drop(const fs::path& path) {
+        const auto& name = path.native();
+        HGLOBAL memory = GlobalAlloc(GHND, sizeof(DROPFILES) + (name.size() + 2) * sizeof(wchar_t));
+        check(memory != nullptr, L"Drop allocation failed");
+        auto* drop = static_cast<DROPFILES*>(GlobalLock(memory));
+        if (!drop) {
+            GlobalFree(memory);
+            throw L"Drop lock failed";
+        }
+        drop->pFiles = sizeof(DROPFILES);
+        drop->fWide = TRUE;
+        std::copy(name.begin(), name.end(), reinterpret_cast<wchar_t*>(drop + 1));
+        GlobalUnlock(memory);
+        // WM_DROPFILES takes ownership and calls DragFinish even when busy.
+        SendMessageW(window, WM_DROPFILES, reinterpret_cast<WPARAM>(memory), 0);
+    }
+
+    void check_occupied(int action) {
+        try { destination(action); }
+        catch (const wchar_t*) { return; }
+        throw L"Accepted an existing destination";
+    }
+
     // Exercise the same dialog, child process and timer as an interactive run.
     void begin_smoke() {
         for (auto name : {L"..", L"dir/file", L"com\u00b9.harsh", L"aUx .txt", L"x:y",
@@ -249,16 +273,23 @@ struct App {
         check(fs::create_directory(dir), L"Temporary directory");
         scratch = dir;
         folder = scratch;
-        const auto sample = scratch / L"test & \u03a9.bin";
+        const auto project = scratch / L"project & \u03a9";
+        check(fs::create_directories(project / L"empty"), L"Sample directory");
+        const auto sample = project / L"test & \u03a9.bin";
         std::ofstream(sample, std::ios::binary) << "abc";
-        add({sample});
+        smoke_drop(project);
+        check(files == Files{project} && SendDlgItemMessageW(window, FILES, LB_GETCOUNT, 0, 0) == 1 &&
+              IsWindowEnabled(GetDlgItem(window, IDOK)), L"Dropped folder missing");
         start();
+        smoke_drop(sample);
+        check(files == Files{project} && !IsWindowEnabled(GetDlgItem(window, IDOK)), L"Busy drop");
     }
 
     void next_smoke_step(bool ok) {
         const auto action = selected(MODE);
         if (action == compress) {
             check(ok, L"Compression failed");
+            check_occupied(compress);
             files = {scratch / L"archive.harsh"};
             folder.clear();
             mode(integrity);
@@ -283,9 +314,15 @@ struct App {
             files.resize(1);
             folder = scratch;
             mode(extract);
+            text(OUTPUT_NAME, L"project & \u03a9");
+            check_occupied(extract);
+            text(OUTPUT_NAME, L"restored");
         } else {
             check(ok && action == extract, L"Extraction failed");
-            std::ifstream stream(scratch / L"restored" / L"test & \u03a9.bin", std::ios::binary);
+            const auto project = scratch / L"restored" / L"project & \u03a9";
+            check(fs::is_directory(project / L"empty") && fs::is_empty(project / L"empty"),
+                  L"Missing empty folder");
+            std::ifstream stream(project / L"test & \u03a9.bin", std::ios::binary);
             char data[4]{};
             stream.read(data, 4);
             check(stream.eof() && stream.gcount() == 3 && std::string(data, 3) == "abc", L"Mismatch");
