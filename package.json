@@ -12,7 +12,9 @@
     "check:live": "node scripts/check-live.mjs"
   },
   "dependencies": {
-    "fflate": "0.8.2"
+    "fflate": "0.8.4",
+    "mediabunny": "1.66.8",
+    "pdf-lib": "1.17.1"
   },
   "devDependencies": {
     "@playwright/test": "1.61.1",

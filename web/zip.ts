@@ -1,4 +1,5 @@
 import { Deflate, deflateSync } from 'fflate'
+import { CapacityError } from './jobs'
 import {
   crc32, validatePaths, type Entry, type Preset, type Progress, type Sink, type Source,
 } from './common'
@@ -16,9 +17,12 @@ const CHUNK = 256 * 1024
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
-function check32(value: number) {
-  if (!Number.isSafeInteger(value) || value < 0 || value >= LIMIT) {
-    throw new Error('This archive needs ZIP64. Try smaller groups of files.')
+function check32(value: number, writing = false) {
+  if (!Number.isSafeInteger(value) || value < 0) throw Error('Invalid ZIP size.')
+  if (value >= LIMIT) {
+    const message = 'This archive needs ZIP64. Try smaller groups of files.'
+    if (writing) throw new CapacityError(message)
+    throw Error(message)
   }
 }
 
@@ -94,20 +98,20 @@ export async function writeZip(
   validatePaths(files)
   let minimum = 22
   for (const { path, dir, blob } of files) {
-    check32(blob.size)
+    check32(blob.size, true)
     if (dir && blob.size) throw new Error('A directory cannot contain file data.')
     const length = encoder.encode(path).length
     if (length > 1024) throw new Error('ZIP path exceeds 1,024 bytes.')
     minimum += 76 + 2 * (length + Number(dir))
     if (preset === 'store') minimum += blob.size
   }
-  check32(minimum)
+  check32(minimum, true)
 
   let offset = 0
   const index: Uint8Array[] = []
   async function write(data: Uint8Array) {
     if (!data.length) return
-    check32(offset + data.length)
+    check32(offset + data.length, true)
     await sink(data)
     offset += data.length
   }

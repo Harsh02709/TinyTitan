@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { extname } from 'node:path'
 import { unzipSync } from 'fflate'
 
-const files = ['index.html', 'manifest.webmanifest', 'app.js', 'style.css', 'worker.js', 'codec.wasm', 'fflate.txt', 'icon.svg', 'box.svg']
+const files = ['index.html', 'manifest.webmanifest', 'app.js', 'style.css', 'worker.js', 'codec.wasm', 'fflate.txt', 'notices.txt', 'optimize.js', 'icon.svg', 'box.svg']
 
 // Use a disposable origin so the server can be stopped entirely. In WebKit,
 // the browser's emulated offline mode can block even service worker reloads.
@@ -149,7 +149,8 @@ test('offline backup survives a download and reopen with a selective restore', a
     await stop()
   }
   await page.reload()
-  await page.locator('a[href="#backup"]').click()
+  await page.locator('#tools summary').click()
+  await page.locator('nav a[href="#backup"]').click()
   await page.locator('#backup-sample').click()
   const saved = page.waitForEvent('download')
   await page.getByRole('link', {name:'Download backup'}).click()

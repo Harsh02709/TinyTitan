@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 const base = 'https://harsh02709.github.io/TinyTitan/'
 const original = Buffer.from('TinyTitan • Sample text\nThe quick brown fox jumps over the lazy dog.\n'.repeat(1024))
 const assets = ['app.js','box.svg','codec.wasm','fflate.txt','icon.svg','index.html',
-  'manifest.webmanifest','style.css','worker.js'].map(name => base + name)
+  'manifest.webmanifest','notices.txt','optimize.js','style.css','worker.js'].map(name => base + name)
 const allowed = new Set([base, base + 'sw.js', ...assets])
 const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH })
 

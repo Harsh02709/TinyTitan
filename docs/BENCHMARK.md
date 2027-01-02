@@ -1,11 +1,16 @@
 # Comparing ZIP and .harsh
 
-Open **Benchmark** and choose **Run benchmark** for the default 10 MB game
+Open **More tools → Benchmark** and choose **Run benchmark** for the default 10 MB game
 log. Choose **Choose file** to replace the sample with a local file of up to
 1,000,000,000 bytes, including an empty file. This uses one browser worker.
 Both writers receive exactly the same input under the fixed path `input.bin`.
 The path keeps archive header sizes comparable across inputs and avoids
 putting a private filename into the test archives.
+
+The benchmark measures size and speed without changing the source or
+making smaller media copies. Use **Compress** to save an archive. To match
+the comparison in Compress, **Maximum** runs the internal Ultra setting
+for each writer. The JSON export records the internal preset name.
 
 ## What the numbers mean
 
@@ -59,7 +64,7 @@ lines span page boundaries and the final line can end mid-record.
 | Source code | Numbered scoring functions with varying numeric constants. |
 | Structured records | JSON lines with a sequential ID, station, temperature and validity flag. |
 | Pseudorandom bytes | Use the low eight bits of one draw per byte. |
-| Already compressed | Concatenate valid gzip members, one per page. fflate 0.8.2 compresses 320,000 six-bit samples at level 6 with a zero timestamp. Each member includes a TT extra subfield with pseudorandom bytes to fill the page exactly. |
+| Already compressed | Concatenate valid gzip members, one per page. fflate 0.8.4 compresses 320,000 six-bit samples at level 6 with a zero timestamp. Each member includes a TT extra subfield with pseudorandom bytes to fill the page exactly. |
 | All zeros | Fill every byte with zero. This is an extreme high-repetition case. |
 
 Inputs through 100 MB use browser blobs and in-memory archive output.

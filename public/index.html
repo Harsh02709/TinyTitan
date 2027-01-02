@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="author" content="Harsh Khatri (Harsh02709)">
   <meta name="description" content="Compress, extract and benchmark archives locally in your browser with TinyTitan.">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>TinyTitan</title>
   <link rel="icon" href="./icon.svg">
   <link rel="manifest" href="./manifest.webmanifest">
@@ -19,7 +20,7 @@
   </div></header>
   <main><div id="screen"></div><div role="alert" id="error"></div></main>
   <footer class="wrap">
-    <span>Made By Harsh Khatri (<a href="https://github.com/Harsh02709" rel="noreferrer">Harsh02709</a>)</span>
+    <span class="signature"><img src="./icon.svg" alt="" width="23" height="23">Made By Harsh Khatri (<a href="https://github.com/Harsh02709" rel="noreferrer">Harsh02709</a>)</span>
     <a href="#about">About TinyTitan</a>
   </footer>
   <input type="file" id="files" multiple hidden>

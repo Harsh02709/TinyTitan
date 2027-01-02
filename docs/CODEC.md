@@ -71,7 +71,11 @@ bucket via a circular array. Entries beyond the window are never followed.
 A search compares actual bytes and keeps the longest match. The window resets
 between blocks. Both hash tables contain 65,536 32-bit entries each.
 
-| Preset | Match search |
+The table lists engine presets. Browser **Maximum** uses **Ultra** for
+.harsh and [compares the result with ZIP](DISK.md#maximum). The [native
+CLI](NATIVE.md) exposes Maximum and Ultra separately.
+
+| Engine preset | Match search |
 | --- | --- |
 | Fast | One candidate per position, early fallback on low sample repetition |
 | Balanced | Up to 16 candidates |

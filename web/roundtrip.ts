@@ -75,8 +75,8 @@ function equalRange(a: DataView, x: number, b: DataView, y: number, length: numb
   return true
 }
 
-async function verify(entries: Entry[], files: Source[], total: number) {
-  const progress = meter('Verifying bytes', total)
+async function verify(entries: Entry[], files: Source[], total: number, label: string) {
+  const progress = meter(label + 'Verifying bytes', total)
   if (entries.length !== files.length) throw Error('The archive is missing entries.')
   let compare = 0
   for (const [i, entry] of entries.entries()) {
@@ -99,18 +99,18 @@ export function buffer() {
   }
 }
 
-export async function roundTrip(files: Source[], preset: Preset, format: Format, temp?: FileSystemFileHandle, blockSize?: number): Promise<{stats: Stats; archive: Blob}> {
+export async function roundTrip(files: Source[], preset: Preset, format: Format, temp?: FileSystemFileHandle, blockSize?: number, label = ''): Promise<{stats: Stats; archive: Blob}> {
   const start = clock()
   const input = files.reduce((sum, f) => sum + f.blob.size, 0)
   limit(input, !!temp)
   const methods = new Set<string>()
   async function encode(write: Sink) {
-    const progress = meter('Compressing', input)
+    const progress = meter(label + 'Compressing', input)
     const chosen = (method: string) => methods.add(method)
     if (format === 'harsh') await writeHarsh(files, preset, write, progress, chosen, blockSize)
     else await writeZip(files, preset, write, progress, chosen, (kind, total) =>
-      meter(kind === 'ultra' ? 'Comparing ZIP levels for this file' : 'Computing Store CRC for this file', total))
-    meter('Finalizing archive', 0)
+      meter(label + (kind === 'ultra' ? 'Comparing ZIP levels for this file' : 'Computing Store CRC for this file'), total))
+    meter(label + 'Finalizing archive', 0)
   }
   let archive: Blob
   if (temp) archive = await toFile(temp, encode)
@@ -120,7 +120,7 @@ export async function roundTrip(files: Source[], preset: Preset, format: Format,
     archive = out.finish()
   }
   const packed = clock()
-  const compare = await verify((await index(archive)).entries, files, input)
+  const compare = await verify((await index(archive)).entries, files, input, label)
   const end = clock()
   const stats = { input, output: archive.size, total: end - start, pack: packed - start,
     unpack: end - packed - compare, compare, methods: [...methods] }

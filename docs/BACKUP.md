@@ -1,6 +1,6 @@
 # Versioned Backup
 
-Open **Versioned Backup** from Compress. Choose a folder or a group of files
+Open **More tools → Versioned Backup**. Choose a folder or a group of files
 for the first version, then download the `.ttbackup` file. To add a version,
 choose the complete folder or group again. Files omitted from that selection
 are absent from the new version. **Open backup** loads a previous download.

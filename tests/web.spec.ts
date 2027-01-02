@@ -31,7 +31,7 @@ test('local ZIP creation, download and restore with a misleading extension', asy
   expect((await download(page)).equals(payload)).toBe(true)
   const base = new URL('./', page.url())
   const assets = ['', 'app.js', 'worker.js', 'icon.svg', 'box.svg', 'style.css', 'codec.wasm',
-    'sw.js', 'index.html', 'manifest.webmanifest', 'fflate.txt'].map(name => new URL(name, base).href)
+    'sw.js', 'index.html', 'manifest.webmanifest', 'fflate.txt', 'notices.txt', 'optimize.js'].map(name => new URL(name, base).href)
   for (const url of requests) {
     expect(url.origin).toBe(base.origin)
     // WebKit reports local object URL downloads as requests.

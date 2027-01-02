@@ -20,6 +20,25 @@ ZIP32 also requires each file and the archive to be smaller than 4,294,967,295
 bytes. Both formats allow up to 10,000 entries. Only select high-expansion
 files if you expect their listed sizes and have enough free space.
 
+## Maximum
+
+[Maximum](../web/best.ts) runs the [ZIP](ZIP.md) and [.harsh](CODEC.md)
+writers in order, both with the internal Ultra setting. Each trial builds
+the entire archive, checks its CRCs and compares each restored byte against
+the selected inputs. These inputs are the originals unless you opted into
+[smaller copies](COPIES.md) and accepted them.
+
+TinyTitan compares complete byte counts, including names and headers.
+It prefers ZIP on ties for compatibility. A format that exceeds a size
+limit can be skipped. Then only one size is available and there is no
+measured winner. Read, write or verification failures stop the job.
+
+For downloads, the worker keeps both archives only when the ZIP size plus
+an upper bound for .harsh fit the 256 MiB budget. A disk job reuses a single
+temporary file and saves only the selected result. If ZIP wins after its
+first copy was released, the worker rebuilds it, verifies it again and
+checks its size against the first trial. Allow time for all these passes.
+
 ## Open a split archive
 
 Choose **Extract → Open parts** for a [TinyTitan volume set](NATIVE.md#split-and-rejoin-an-archive).
@@ -58,7 +77,7 @@ If a payload fails, try checking other entries separately.
 
 The worker writes a new archive in chunks to origin-private storage. It awaits
 each write, closes and reopens the file, then compares all decoded bytes with
-the original inputs. It copies the verified archive to the destination and
+the selected inputs. It copies the verified archive to the destination and
 compares the saved copy byte by byte. Allow space for both copies. A page lock
 keeps active temporary files out of stale-file cleanup. A new visit retries
 cleanup after abnormal termination.

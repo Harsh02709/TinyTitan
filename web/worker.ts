@@ -1,9 +1,10 @@
 // Made By Harsh Khatri (Harsh02709)
 import { onBackup, type BackupJob } from './backup-worker'
 import { onBenchmark, type BenchmarkJob } from './benchmark-worker'
+import { bestArchive } from './best'
 import { checkName, crc32, type Source } from './common'
 import { newTree, toFile } from './disk'
-import { limit, type Job, type Reply } from './jobs'
+import { limit, type Job, type Packed, type Reply } from './jobs'
 import { readHarsh } from './harsh'
 import { readVolumes } from './volumes'
 import { buffer, index, meter, roundTrip, send } from './roundtrip'
@@ -14,12 +15,17 @@ async function run(job: Job): Promise<Reply> {
   if (job.kind === 'pack') {
     const { files, format, preset, disk } = job
     limit(files.reduce((n, f) => n + f.blob.size, 0), !!disk)
-    const packed = await roundTrip(files, preset, format, disk?.temp, job.blockSize)
+    const packed: Packed = preset === 'maximum'
+      ? await bestArchive(files, disk?.temp, job.blockSize)
+      : await roundTrip(files, preset, format, disk?.temp, job.blockSize)
     if (!disk) return { kind:'packed', ...packed }
-    checkName(disk.name)
-    await saveFiles(disk, [{path:disk.name, dir:false, blob:packed.archive}])
-    packed.stats.total = performance.now() - start
-    return { kind:'saved', folder:disk.folder, stats:packed.stats }
+    const { comparison } = packed
+    const path = comparison ? disk.name.replace(/\.(zip|harsh)$/i, '.' + comparison.winner) : disk.name
+    checkName(path)
+    await saveFiles(disk, [{path, dir:false, blob:packed.archive}])
+    if (comparison) comparison.elapsedMs = performance.now() - start
+    else packed.stats.total = performance.now() - start
+    return { kind:'saved', folder:disk.folder, stats:packed.stats, comparison }
   }
 
   if (job.kind === 'scan' || job.kind === 'volumes') {

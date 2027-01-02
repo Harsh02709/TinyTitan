@@ -8,13 +8,27 @@ bytes before offering a download. Use Extract to search paths and download
 selected files. **Check integrity** reads their contents and validates CRC-32
 without writing output. No service receives the input.
 
+## Choose a compression level
+
+- **Fast** prioritizes speed. Choose ZIP for sharing or .harsh for TinyTitan.
+- **Balanced** is the default. It spends more time looking for repeated data.
+- **Maximum** builds and verifies both formats on the same files. TinyTitan
+  selects .harsh only if it is smaller than ZIP or ZIP exceeds a size limit.
+  ZIP wins a tie. [How the comparison works](docs/DISK.md#maximum)
+
+**Preserve original quality** starts on. ZIP and .harsh can save very little
+on a photo or video that already uses compression. For smaller images, clips,
+PDFs or Office files, turn this option off, adjust quality and review the
+[smaller copies](docs/COPIES.md) before archiving. Keep the originals.
+An archive made from copies restores those copies exactly.
+
 For a split TinyTitan archive, use **Extract → Open parts**. Choose
 `volumes.txt` and all numbered parts together, in any order. You can also
 drop the folder. See [split archive limits and recovery](docs/DISK.md#open-a-split-archive).
 
 ## Back up a project
 
-[Versioned Backup](docs/BACKUP.md) keeps snapshots together in one
+**More tools → [Versioned Backup](docs/BACKUP.md)** keeps snapshots together in one
 `.ttbackup` file. Unchanged chunks share space after a full byte comparison.
 Search each version, see what changed and restore selected items as a
 verified ZIP or to a fresh folder on supported browsers. Try **Three game
@@ -23,7 +37,7 @@ builds** to see a rename, deletion and one-byte edit. The limits are 32 versions
 
 ## Compare and work offline
 
-Open [Benchmark](docs/BENCHMARK.md) in the app to measure ZIP and .harsh
+Open **More tools → [Benchmark](docs/BENCHMARK.md)** to measure ZIP and .harsh
 on identical bytes. Run one, three or five rounds on a local file or a
 repeatable sample, then export the measurements as JSON. Each round checks
 all restored bytes. The default is a 10 MB synthetic game log. The separate

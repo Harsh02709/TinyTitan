@@ -8,11 +8,13 @@ copy of your archives.
 The build writes a service worker scoped to the directory containing
 `index.html`. Its cache name includes that scope and a hash of the worker and
 the application assets. Installation downloads a fixed list of scripts, styles,
-images, HTML, manifest, third-party notice and WebAssembly. Each request has an
+images, HTML, manifest, third-party notices and WebAssembly. Each request has an
 integrity digest. After writing, the worker reads back each cache entry before
 accepting the installation. A failed download, missing file or mismatched
 release leaves the previous installation in place. Files selected by the user
-and generated archives never enter this cache.
+and generated copies or archives never enter this cache. The cache includes
+the separate copy worker. Video and image support still depends on the
+browser's installed codecs and APIs.
 
 At startup and when you return to Help, the app asks the active worker to check
 its own cache again. If any file is missing, or if the worker cannot confirm
@@ -41,8 +43,8 @@ and an update with a tab still open.
 
 The [Pages workflow](../.github/workflows/pages.yml) tests pull requests,
 pushes to `main` and manual runs. Source access is read-only during the build.
-`npm run check:site` verifies the ten static files, offline digests, WebAssembly
-exports, manifest paths and third-party notice. Only `dist/TinyTitan/` goes
+`npm run check:site` verifies the twelve static files, offline digests, WebAssembly
+exports, manifest paths and third-party notices. Only `dist/TinyTitan/` goes
 into the Pages artifact. It contains the project root, so the deployed URL
 has just one `/TinyTitan/` prefix.
 
@@ -68,6 +70,6 @@ check contacts the public TinyTitan site using a fresh browser context and
 the built-in sample only.
 
 The check downloads ZIP and .harsh archives, reopens each in Extract and
-compares the restored files byte for byte. It checks the nine cached app
+compares the restored files byte for byte. It checks the eleven cached app
 assets and repeats both round trips after an offline reload. It fails on
 unexpected network requests, page errors or mismatched contents.

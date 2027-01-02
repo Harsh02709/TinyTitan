@@ -11,11 +11,22 @@ const bytes = (value: number) => number(value) + ' bytes'
 const time = (ms: number) => ms < 1000 ? ms.toFixed(1) + ' ms' : (ms / 1000).toFixed(2) + ' s'
 const rate = (n: number | null) => n === null ? '—' : n.toFixed(2) + ' MB/s'
 const labels = { zip: 'ZIP', harsh: '.harsh' }
+// Match the encoder effort used by Maximum in the compression screen.
+const levels = { fast: 'Fast', balanced: 'Balanced', ultra: 'Maximum' }
 
-function table(report: Report) {
+function sizeAdvice(zip: number, harsh: number, input: number) {
+  const gap = Math.abs(zip - harsh)
+  const verdict = gap === 0 ? 'Same size. Choose ZIP for wider compatibility.' :
+    (harsh < zip ? '.harsh' : 'ZIP') + ' is smaller by ' + number(gap) + (gap === 1 ? ' byte.' : ' bytes.')
+  const note = Math.min(zip, harsh) >= input ? ' Neither archive saves space over the original.' :
+    harsh < zip ? ' Use TinyTitan to open it.' : ''
+  return `<p id="bench-verdict"><strong>${verdict}</strong>${note}</p>`
+}
+
+function table(report: Report, metrics: Record<Format, ReturnType<typeof summary>>) {
   const formats: Format[] = ['zip', 'harsh']
   const columns = formats.map(format => {
-    const m = summary(report, format)
+    const m = metrics[format]
     const change = m.savedBytes > 0 ? 'saved' : m.savedBytes < 0 ? 'added' : 'unchanged'
     const percent = m.savedPercent === null ? '' : formatChange(m.savedPercent).replace('<', '&lt;') + ' '
     const methods = new Set(report.results.flatMap(round => round[format].methods))
@@ -36,28 +47,31 @@ function table(report: Report) {
 function results(r: Report, url: string) {
   const dataset = r.dataset === 'file' ? 'Local file' : datasets[r.dataset]
   const rounds = r.rounds === 1 ? '1 round' : 'Median of ' + r.rounds + ' rounds'
+  const metrics = { zip: summary(r, 'zip'), harsh: summary(r, 'harsh') }
+  const level = r.preset === 'ultra' ? levels.ultra : presets[r.preset]
   return `<h2 class="verified" tabindex="-1">${icon('check')} Verified against original</h2>
-    <p class="report-caption">${dataset} · ${bytes(r.size)} · ${presets[r.preset]} · ${rounds}</p>
+    ${sizeAdvice(metrics.zip.archiveBytes, metrics.harsh.archiveBytes, r.size)}
+    <p class="report-caption">${dataset} · ${bytes(r.size)} · ${level} · ${rounds}</p>
     <small>Preparation ${time(r.prepare)} · Full run ${time(r.elapsed)} · ${r.storage === 'disk' ? 'Temporary disk' : 'Memory'} output</small>
-    ${table(r)}
+    ${table(r, metrics)}
     <div class="actions"><a class="button primary" href="${url}" download="tinytitan-benchmark.json">${icon('down')}Export JSON</a>
       <button id="bench-again">Run another</button></div>
     <details><summary>How to read the results</summary>
       <p>Both archives include headers and one file named input.bin. TinyTitan checked each CRC and compared every restored byte to the input. Speed uses original bytes and decimal MB.</p>
       <p>Preparation happens once before the trials. Each round trip covers compression, extraction and comparison. The full run includes preparation and all rounds for both formats. Results can vary with this device and other open apps.</p>
-      <p>The export includes settings, byte counts and individual timings. It omits filenames, file contents and device identifiers.</p></details>`
+      <p>The export includes settings, byte counts and individual timings. It omits filenames, file contents and device identifiers.${r.preset === 'ultra' ? ' The exported preset for Maximum is called ultra.' : ''}</p></details>`
 }
 
 export function mountBenchmark(screen: HTMLElement, signal: AbortSignal) {
   screen.innerHTML = `<h1>Benchmark</h1>
     <section class="bench" id="bench-setup">
       <h2>ZIP vs .harsh</h2>
-      <p>Compare size and speed on the same input. Both formats must restore every byte.</p>
+      <p>Try a sample or your own file. See which archive is smaller and how long each takes to compress and extract.</p>
       <div class="controls">
         <label id="bench-data">Sample<select id="bench-dataset">${Object.entries(datasets).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
         <label id="bench-size">Size<select id="bench-bytes">${sizes.map(n => `<option value="${n}">${n === 1e9 ? '1 GB' : n / 1e6 + ' MB'}</option>`).join('')}</select></label>
         <div class="local" hidden>Local file<br><bdi></bdi></div>
-        <label>Preset<select id="bench-preset">${Object.entries(presets).map(([key, label]) => `<option value="${key}" ${key === 'balanced' ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+        <label>Preset<select id="bench-preset">${Object.entries(levels).map(([key, label]) => `<option value="${key}" ${key === 'balanced' ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
         <label>Rounds<select id="bench-rounds"><option>1</option><option>3</option><option>5</option></select></label>
       </div>
       <p id="bench-notes" aria-live="polite"></p>
@@ -66,7 +80,7 @@ export function mountBenchmark(screen: HTMLElement, signal: AbortSignal) {
       <input type="file" hidden id="bench-file">
     </section>
     <section class="bench" id="bench-output" hidden></section>
-    <aside>${icon('shield')}One worker. All files and results stay on this device.</aside>`
+    <aside>${icon('shield')}Files and results stay on this device.</aside>`
   const $ = (selector: string) => screen.querySelector<HTMLElement>(selector)!
   const select = (name: string) => screen.querySelector<HTMLSelectElement>('#bench-' + name)!
   const setup = $('#bench-setup'), output = $('#bench-output')
@@ -98,8 +112,7 @@ export function mountBenchmark(screen: HTMLElement, signal: AbortSignal) {
     const notes = [bytes(o.size) + (file ? ' from your file.' : ' generated locally.')]
     if (o.size > sizes[1]) notes.push('Allow several minutes and about 3 GB of temporary storage. Keep this tab open.')
     else if (o.size >= sizes[1] || o.rounds > 1) notes.push('Longer runs can take several minutes and use more memory.')
-    if (o.preset === 'ultra') notes.push('Ultra tests extra encodings and needs more time and memory.')
-    if (o.preset === 'auto') notes.push('Automatic samples the data to pick methods. Selection time counts.')
+    if (o.preset === 'ultra') notes.push('Maximum tries more methods and needs more time and memory.')
     $('#bench-notes').textContent = notes.join(' ')
     startButton.disabled = o.size > sizes[2]
     if (o.size > sizes[2]) error.textContent = 'Choose a file up to 1 GB (1,000,000,000 bytes).'

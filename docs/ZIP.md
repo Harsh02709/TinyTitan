@@ -1,11 +1,15 @@
 # ZIP support
 
 TinyTitan writes single-volume ZIP32 archives. Paths use UTF-8, with a trailing
-slash for directory records. Each entry carries CRC-32 of the original bytes.
+slash for directory records. Each entry carries CRC-32 of the selected bytes.
 The ZIP timestamp is fixed at 1980-01-01. The writer preserves paths and file
 contents only. Permissions, ownership and original timestamps are omitted.
 
-| Preset | Per-file selection |
+The table lists writer settings. **Maximum** in the browser uses the
+**Ultra** row for ZIP, then [compares it with .harsh](DISK.md#maximum).
+Fast and Balanced use the matching rows.
+
+| Writer setting | Per-file selection |
 | --- | --- |
 | Store | Copy bytes without compression. |
 | Fast | Try level 1 on the first 16 KiB. Store if the result is at least 99% of the sample size, otherwise use level 1. |
@@ -45,7 +49,7 @@ The reader feeds at most 8 KiB per transform, checks decoded length before
 yielding a chunk, and checks final size and CRC at end of stream. Consume each
 entry to completion before accepting the data. CRCs detect accidental damage
 and provide no authentication. The worker also compares new archives byte for
-byte against the originals.
+byte against the selected inputs, including any [approved copies](COPIES.md).
 
 The ZIP layer permits 10,000 entries, a 16 MiB central directory and 1,024
 UTF-8 bytes per path excluding the directory marker. Lengths and offsets must
