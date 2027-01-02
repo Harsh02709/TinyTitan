@@ -32,6 +32,8 @@ test('Maximum offers the smallest verified archive first, defaults to ZIP on tie
   const input = Buffer.concat([...generate('code',250000)])
   await page.goto('./')
   for (const [size, winner, message] of [[500,'harsh','.harsh is smaller'],[1000,'zip','Equal size'],[2000,'zip','ZIP is smaller']] as const) {
+    // The file input persists across routes. Wait for hash navigation to finish.
+    await expect(page.locator('#pick')).toHaveText('Choose files')
     const buffer = input.subarray(0,size)
     await page.locator('#files').setInputFiles({name:'a',mimeType:'',buffer})
     await expect(page.locator('#preset option')).toHaveText(['Fast','Balanced','Maximum'])
@@ -148,6 +150,7 @@ test('offline review changes PNG to WebP, compacts a PDF and archives both as ap
   await context.setOffline(true)
   await page.reload()
   await page.click('nav a[href="#compress"]')
+  await expect(page.locator('#pick')).toHaveText('Choose files')
   const doc = await PDFDocument.create({updateMetadata:false})
   const sheet = doc.addPage([360,220])
   sheet.drawText('Sample text')
